@@ -552,6 +552,7 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
           <div class="row">分析範圍：由 <input type="number" id="clipStart" min="0" step="1" value="0"> 秒 至 <input type="number" id="clipEnd" min="1" step="1"> 秒
             ／ 靈敏度 <select id="sens" title="越高越少漏音，但雜音都會多啲"><option value="0.5,0.5">標準</option><option value="0.35,0.45" selected>高（建議）</option><option value="0.25,0.4">好高</option></select>
             ／ 高音（C6 以上）<select id="sensHigh" title="高音容易漏，可以單獨調高；太高會多咗泛音雜音"><option value="1">標準</option><option value="0.6" selected>高</option><option value="0.35">好高</option></select>
+            ／ 運算方式 <select id="tfBackend" title="自動：先用顯示卡（WebGL），唔得就自動轉 WASM，再唔得轉 CPU。WASM / CPU 好穩但慢，建議配合『分析範圍』分段轉錄。"><option value="auto" selected>自動（建議）</option><option value="webgl">顯示卡 WebGL</option><option value="wasm">WASM（較慢但穩）</option><option value="cpu">CPU（最慢）</option></select>
             <button class="btn primary" id="btnTranscribe">開始 AI 轉錄</button>
             <button class="btn" id="btnScanJob" title="唔轉錄音符，淨係聽出首歌用緊咩和弦（似 Chord AI）">🎸 只分析和弦</button>
             <button class="btn" id="btnKeep" style="display:none" title="唔轉錄，保留而家嘅樂譜，只係用呢首歌做「原曲」播放">只用嚟對住聽（保留而家樂譜）</button></div>
@@ -1126,7 +1127,7 @@ const Core = (() => {
     const offset = barStart + dropBars*B;
     const d=[]; for(let i=1;i<beats.length;i++) if(beats[i]>=firstStart && beats[i]<=maxEnd) d.push(beats[i]-beats[i-1]);
     const bpm = Math.round(60/(median(d) || period/FPS));
-    return {beats, B, bpm, offset, phaseAuto, key:detectKey(raw),
+    return {beats, B, bpm, offset, phaseAuto, key:detectKey(opts.keyNotes&&opts.keyNotes.length?opts.keyNotes:raw),
       qOf:t=>map.pos(t)-offset, tOf:q=>map.time(q+offset)};
   }
 
@@ -1409,7 +1410,7 @@ const Core = (() => {
     let rh=[], lh=[];
     const chordAt=step=>{ const bar=Math.floor(step/barSteps); const list=chords[bar]||[]; const pos=step-bar*barSteps; let c=null; for(const x of list) if(x && x.step<=pos) c=x; return c; };
 
-    if(level<=2){
+    if(!raw.length){} else if(level<=2){
       // 旋律收窄音域
       const md=median(mel.map(n=>n.pitch)); let sh=0; while(md+sh>76) sh-=12; while(md+sh<62) sh+=12;
       rh=mel.map(n=>{ let p=n.pitch+sh; while(p>84) p-=12; while(p<57) p+=12; return {...n,pitch:p,vel:82,syn:true}; });
@@ -1540,26 +1541,29 @@ const Core = (() => {
   }
 
   /* ---------- 分部：一種樂器一行五線譜 ---------- */
-  function arrangePart(raw, an, level, totalBars, B, program=-1){
+  function arrangePart(raw, an, level, totalBars, B, program=-1, isDrum=false){
     const L=LEVELS[level], barSteps=B*4, cap=totalBars*barSteps;
     const artOf=n=>n.art?{stacc:!!n.art.stacc||undefined, accent:!!n.art.accent||undefined, orn:n.orn}:(n.orn?{orn:n.orn}:{});   // 匯入樂譜嘅跳音、重音、裝飾音都保留
     const quant0=n=>{ const ex=exactQ(an,n,L.grid); if(ex) return {pitch:n.pitch, s:ex[0], e:Math.min(ex[1],cap), vel:n.velocity, sp:n.sp, hpS:n.hpS, hpE:n.hpE};
       const qs4=Math.max(0,an.qOf(n.start)*4), qe4=Math.max(0,an.qOf(n.end)*4);
       let s=Math.round(qs4/L.grid)*L.grid; if(L.grid===1){ const ev=2*Math.round(qs4/2); if(Math.abs(qs4-ev)<=0.6) s=ev; }
+      if(isDrum) return {pitch:n.pitch, s, e:Math.min(s+Math.max(2,L.grid),cap), vel:n.velocity};
       let e=Math.round(qe4/L.grid)*L.grid; if(e-s>=3){ const e2=2*Math.round(qe4/2); if(e2>s) e=e2; }
       if(e<=s) e=s+L.grid; return {pitch:n.pitch, s, e:Math.min(e,cap), vel:n.velocity, sp:n.sp, hpS:n.hpS, hpE:n.hpE}; };
     const quant=n=>Object.assign(quant0(n), artOf(n));
-    let ns=raw.filter(n=>n.velocity>=L.minVel && (n.end-n.start)>=L.minDur).map(quant).filter(n=>n.s<cap);
+    let ns=raw.filter(n=>n.velocity>=L.minVel && (isDrum || (n.end-n.start)>=L.minDur)).map(quant).filter(n=>n.s<cap);
     const med=median(ns.map(n=>n.pitch));
     const guitarLike=program>=24 && program<=31; // 結他記譜慣例：高八度寫喺高音譜（treble-8）
-    const clef=guitarLike && med>=40 ? 'treble-8' : med<55 ? 'bass' : 'treble';
-    if(level<=3){ // 簡單級別：同一時間淨係一粒音（高音譜取最高、低音譜取最低）
+    const clef=isDrum ? 'perc' : (guitarLike && med>=40 ? 'treble-8' : med<55 ? 'bass' : 'treble');
+    if(level<=3 && !isDrum){ // 簡單級別：同一時間淨係一粒音（高音譜取最高、低音譜取最低；鼓譜保留同時敲擊）
       const by=groupByStart(ns); ns=by.map(([s,g])=>g.reduce((a,b)=>(clef==='bass'?b.pitch<a.pitch:b.pitch>a.pitch)?b:a));
       for(let i=0;i<ns.length-1;i++) ns[i].e=Math.min(ns[i].e,ns[i+1].s);
     }
     ns=cleanHand(ns.filter(n=>n.e>n.s));
-    const starts=[...new Set(ns.map(n=>n.s))].sort((a,b)=>a-b);
-    for(const n of ns){ const nx=starts.find(t=>t>n.s); if(nx!=null && n.e<nx && nx-n.e<=4 && nx-n.s<=8) n.e=nx; }
+    if(!isDrum){
+      const starts=[...new Set(ns.map(n=>n.s))].sort((a,b)=>a-b);
+      for(const n of ns){ const nx=starts.find(t=>t>n.s); if(nx!=null && n.e<nx && nx-n.e<=4 && nx-n.s<=8) n.e=nx; }
+    }
     for(const n of ns) if(n.id==null) n.id=++NOTE_ID;   // 每粒音要有 id：編輯（揀音、跳音、複製貼上）靠佢認
     return {notes:ns, bars:buildVoice(ns, barSteps, totalBars), clef};
   }
@@ -1692,7 +1696,7 @@ const Core = (() => {
   function lineBreaks(arr,width,fixed,counts,forced){
     counts=counts||{}; forced=forced||new Set(); const n=arr.totalBars, lines=[];
     const room=i=>{ let k=1; while(i+k<n && !forced.has(i+k)) k++; return k; };   // 轉調嘅小節一定喺新一行開始
-    const wOf=i=>{ const all=[arr.rhBars[i],arr.lhBars[i],...[arr.rh2Bars,arr.lh2Bars].filter(Boolean).map(b=>b[i]||[]),...(arr.parts||[]).filter(pt=>!pt.hidden&&(!pt.drum||pt.user)).map(pt=>pt.bars[i]||[])];
+    const wOf=i=>{ const all=[arr.rhBars[i],arr.lhBars[i],...[arr.rh2Bars,arr.lh2Bars].filter(Boolean).map(b=>b[i]||[]),...(arr.parts||[]).filter(pt=>!pt.hidden).map(pt=>pt.bars[i]||[])];
       const dens=Math.max(...all.map(b=>(b||[]).length)); const acc=all.flat().reduce((s,p)=>s+(p&&p.pitches?p.pitches.length:0),0)/Math.max(1,all.length-1);
       return 40+dens*19+acc*2; };
     let i=0, li=0;
@@ -1780,7 +1784,7 @@ const Core = (() => {
     // 自己加嘅鼓（user）會用敲擊樂譜表（perc）顯示；自動編曲嘅鼓只係播放
     // o.hide：呢次唔印嘅譜行（例如匯出 PDF 淨係要大提琴：{'RH','LH'}；大提琴 + 鋼琴右手：{'LH'}）
     const HIDE=o.hide||new Set(), showRH=!HIDE.has('RH'), showLH=!HIDE.has('LH');
-    const parts=(arr.parts||[]).filter(p=>!p.hidden && (!p.drum || p.user) && !HIDE.has('P'+arr.parts.indexOf(p))), vname=s=>String(s).replace(/["\r\n]/g,'');
+    const parts=(arr.parts||[]).filter(p=>!p.hidden && !HIDE.has('P'+arr.parts.indexOf(p))), vname=s=>String(s).replace(/["\r\n]/g,'');
     const pianoName=parts.length?' name="鋼琴" snm="琴"':'';
     const noPiano=(parts.length>0 && !arr.rh.length && !arr.lh.length && !arr.showPiano) || (!showRH && !showLH); // 全部樂器都獨立一行就唔使空白鋼琴譜
     const R2=!!arr.rh2Bars, L2=!!arr.lh2Bars;
@@ -1906,30 +1910,48 @@ const Core = (() => {
     const clefXml=(c,num)=>`<clef${num?` number="${num}"`:''}>${c==='bass'?'<sign>F</sign><line>4</line>':c==='alto'?'<sign>C</sign><line>3</line>':c==='tenor'?'<sign>C</sign><line>4</line>':c==='perc'?'<sign>percussion</sign>':'<sign>G</sign><line>2</line>'+(c==='treble-8'?'<clef-octave-change>-1</clef-octave-change>':'')}</clef>`;
     const clefCh=(v,m,num)=>m>0 && ((arr.clefs||{})[v]||{})[m]!=null && clefAt(arr,v,m)!==clefAt(arr,v,m-1) ? clefXml(clefAt(arr,v,m),num) : '';
     const timeEl=()=>arr.meter?`<time><beats>${arr.meter.beats}</beats><beat-type>${arr.meter.beatType}</beat-type></time>`:`<time><beats>${arr.B}</beats><beat-type>4</beat-type></time>`;
-    const parts=(arr.parts||[]).filter(p=>!p.drum);   // 鼓唔寫入 MusicXML；「只播放」嘅樂器都寫入（MuseScore 開到完整總譜）
-    const noPianoX=parts.length>0 && !arr.rh.length && !arr.lh.length && !arr.showPiano;   // 冇鋼琴（例如只有大提琴）就唔寫空白鋼琴譜
+    const parts=(arr.parts||[]);   // 包含爵士鼓在內嘅所有分部都寫入 MusicXML（MuseScore 同本網頁開到完整總譜）
+    const DRUM_XML={35:['F',4,'','Acoustic Bass Drum'],36:['F',4,'','Bass Drum'],37:['C',5,'x','Side Stick'],38:['C',5,'','Acoustic Snare'],40:['C',5,'','Electric Snare'],
+      41:['A',4,'','Low Floor Tom'],42:['G',5,'x','Closed Hi-Hat'],43:['G',4,'','High Floor Tom'],44:['D',4,'x','Pedal Hi-Hat'],45:['D',5,'','Low Tom'],
+      46:['G',5,'x','Open Hi-Hat'],47:['D',5,'','Low-Mid Tom'],48:['E',5,'','Hi-Mid Tom'],49:['A',5,'x','Crash Cymbal'],50:['E',5,'','High Tom'],
+      51:['F',5,'x','Ride Cymbal'],57:['A',5,'x','Crash Cymbal 2']};
+    const noPianoX=parts.length>0 && !arr.rh.length && !arr.lh.length && !arr.showPiano;   // 冇鋼琴（例如只有大提琴 / 多樂器分部）就唔寫空白鋼琴譜
     // 音量：MusicXML 標準 <volume>（0–100，MuseScore 讀得）：最大聲嗰種 = 100，其他按 dB 比例
     const pDb=arr.pianoVol??0, maxDb=Math.max(noPianoX?-99:pDb, ...parts.map(p=>p.vol??-6)), volPct=db=>Math.max(0,Math.min(100,Math.round(100*Math.pow(10,(db-maxDb)/20))));
     // 呢個 app 自己嘅設定（Swing、音量、♯/♭、播邊啲、PDF 印邊啲…）：寫喺 <miscellaneous>，其他軟件會略過，匯返入嚟就全部還原
-    const ME={app:'music-editor', v:1, swing:arr.swing||0, pianoVol:pDb, accPref:arr.accPref||'auto', parts:parts.map((p,i)=>({id:'X'+i, label:p.label, inst:p.inst||null, vol:p.vol??-6, hidden:!!p.hidden})), ...(o.appSettings||{})};
-    const plist=parts.map((pt,i)=>`<score-part id="X${i}"><part-name>${esc(pt.label)}</part-name><score-instrument id="X${i}-I1"><instrument-name>${esc(pt.label)}</instrument-name></score-instrument><midi-instrument id="X${i}-I1"><midi-channel>${i+2>=10?i+3:i+2}</midi-channel><midi-program>${(pt.program||0)+1}</midi-program><volume>${volPct(pt.vol??-6)}</volume></midi-instrument></score-part>`).join('');
+    const ME={app:'music-editor', v:1, swing:arr.swing||0, pianoVol:pDb, accPref:arr.accPref||'auto', parts:parts.map((p,i)=>({id:'X'+i, label:p.label, inst:p.inst||null, drum:!!p.drum, vol:p.vol??-6, hidden:!!p.hidden})), ...(o.appSettings||{})};
+    let xCh=2;
+    const plist=parts.map((pt,i)=>{
+      if(pt.drum){
+        const used=[...new Set((pt.notes||[]).map(n=>n.pitch))].sort((a,b)=>a-b); if(!used.length) used.push(36,38,42);
+        const si=used.map(m=>`<score-instrument id="X${i}-I${m}"><instrument-name>${esc((DRUM_XML[m]||['C',5,'','Drum'])[3])}</instrument-name></score-instrument>`).join('');
+        const mi=used.map(m=>`<midi-instrument id="X${i}-I${m}"><midi-channel>10</midi-channel><midi-program>1</midi-program><midi-unpitched>${m+1}</midi-unpitched><volume>${volPct(pt.vol??-6)}</volume></midi-instrument>`).join('');
+        return `<score-part id="X${i}"><part-name>${esc(pt.label)}</part-name>${si}${mi}</score-part>`;
+      }
+      if(xCh===10) xCh=11; const ch=Math.min(16,xCh++);
+      return `<score-part id="X${i}"><part-name>${esc(pt.label)}</part-name><score-instrument id="X${i}-I1"><instrument-name>${esc(pt.label)}</instrument-name></score-instrument><midi-instrument id="X${i}-I1"><midi-channel>${ch}</midi-channel><midi-program>${(pt.program||0)+1}</midi-program><volume>${volPct(pt.vol??-6)}</volume></midi-instrument></score-part>`;
+    }).join('');
     let x=`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="3.1"><work><work-title>${esc(o.title||'未命名')}</work-title></work><identification><encoding><software>Music Editor</software></encoding><miscellaneous><miscellaneous-field name="music-editor-settings">${esc(JSON.stringify(ME))}</miscellaneous-field></miscellaneous></identification><part-list>${plist}${noPianoX?'':'<score-part id="P1"><part-name>Piano</part-name><score-instrument id="P1-I1"><instrument-name>Acoustic Grand Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program><volume>'+volPct(pDb)+'</volume></midi-instrument></score-part>'}</part-list>\n`;
-    const plain=(p,staff)=>{ const [type,dot]=TYPE[p.nd??p.d]||['16th',0]; const tn=tupN(p);
+    const plain=(p,staff,isDrum)=>{ const [type,dot]=TYPE[p.nd??p.d]||['16th',0]; const tn=tupN(p);
       if(p.rest) return p.pos===0 && p.d===arr.barSteps ? `<note><rest measure="yes"/><duration>${DV(p.d)}</duration><voice>1</voice></note>` : `<note><rest/><duration>${DV(p.d)}</duration><voice>1</voice><type>${type}</type>${dot?'<dot/>':''}${tm(p)}${tn?`<notations>${tn}</notations>`:''}</note>`;
       const wpre=wedge(p,0); const ns0=p.notes||[], st0=!p.tiedFrom && p.only && ns0.length && ns0.every(n=>n.stacc), ac0=!p.tiedFrom && ns0.some(n=>n.accent);
       const artX=(st0||ac0)?`<articulations>${ac0?'<accent/>':''}${st0?'<staccato/>':''}</articulations>`:'';
+      if(isDrum){
+        return wpre+p.pitches.map((m,i)=>{ const dm=DRUM_XML[m]||['C',5,'','Drum']; const nt=(i?'':tn+artX);
+          return `<note>${i?'<chord/>':''}<unpitched><display-step>${dm[0]}</display-step><display-octave>${dm[1]}</display-octave></unpitched><duration>${DV(p.d)}</duration><instrument id="${staff}-I${m}"/><voice>1</voice><type>${type}</type>${dot?'<dot/>':''}${tm(p)}${dm[2]?`<notehead>${dm[2]}</notehead>`:''}${nt?`<notations>${nt}</notations>`:''}</note>`; }).join('');
+      }
       return wpre+p.pitches.map((m,i)=>{ const sp=spellPitch(m,f,PREF,spOf(p,m,PREF)); const ties=(p.tiedFrom?'<tie type="stop"/>':'')+(p.tie?'<tie type="start"/>':''); const nt=(p.tiedFrom?'<tied type="stop"/>':'')+(p.tie?'<tied type="start"/>':'')+(i?'':tn+ornXml(p)+artX);
         return `<note>${i?'<chord/>':''}<pitch><step>${sp.step}</step>${sp.alter?`<alter>${sp.alter}</alter>`:''}<octave>${sp.octave}</octave></pitch><duration>${DV(p.d)}</duration>${ties}<voice>1</voice><type>${type}</type>${dot?'<dot/>':''}${tm(p)}${nt?`<notations>${nt}</notations>`:''}${i?'':lyricXml(p,'part'+staff)}</note>`; }).join(''); };
     parts.forEach((pt,i)=>{
       x+=`<part id="X${i}">\n`;
       for(let m=0;m<arr.totalBars;m++){
-        x+=`<measure number="${m+1}">`+measHead(m);
+        x+=`<measure number="${m+1}">`+(pt.drum?'':measHead(m));
         const pv='P'+arr.parts.indexOf(pt);
-        if(m===0) x+=`<attributes><divisions>24</divisions><key><fifths>${f}</fifths><mode>${arr.key.mode}</mode></key>${timeEl()}${clefXml(clefAt(arr,pv,0))}</attributes>`;
-        else { const cc=clefCh(pv,m); if(cc) x+=`<attributes>${cc}</attributes>`; }
+        if(m===0) x+=`<attributes><divisions>24</divisions><key><fifths>${pt.drum?0:f}</fifths><mode>${pt.drum?'major':arr.key.mode}</mode></key>${timeEl()}${clefXml(pt.drum?'perc':clefAt(arr,pv,0))}</attributes>`;
+        else if(!pt.drum){ const cc=clefCh(pv,m); if(cc) x+=`<attributes>${cc}</attributes>`; }
         if(m===0 && i===0 && noPianoX) x+=`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${arr.bpm}</per-minute></metronome></direction-type><sound tempo="${arr.bpm}"/></direction>`+swingXml;
         x+=xmlLeft(m,true);
-        for(const p of (pt.bars[m]||[])) x+=plain(p, 'X'+i);
+        for(const p of (pt.bars[m]||[])) x+=plain(p, 'X'+i, !!pt.drum);
         x+=xmlRight(m,true);
         x+='</measure>\n';
       }
@@ -3667,8 +3689,49 @@ function playableAudio(file){ return new Promise(res=>{ const a=new Audio(); con
   a.onloadedmetadata=()=>fin(true); a.onerror=()=>fin(false); setTimeout(()=>fin(true),4000); a.preload='metadata'; a.src=u; }); }
 async function ensurePlayable(file){ if(await playableAudio(file)) return file; return bufferToWav(await decodeAny(file), file.name); }
 function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('載入唔到：'+src)); document.head.appendChild(s); }); }
-let ofModel=null;
-async function transcribe(){
+/* ==TFBACKEND START==
+   Magenta 個模型係用 TensorFlow.js 計嘅。預設用顯示卡（WebGL）；有啲電腦 / 瀏覽器 / 顯示卡驅動會出
+   「Failed to compile vertex / fragment shader」。所以：先用細運算試吓邊個後端行得通，WebGL 唔得就自動轉 WASM，再唔得轉 CPU。 */
+const TFWASM_BASE='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@2.7.0/dist/';
+const TF_ORDER=['webgl','wasm','cpu'];
+const TF_NAME={webgl:'顯示卡（WebGL）', wasm:'WASM', cpu:'CPU'};
+const tfBad={};                      // 呢個分頁入面試過唔得嘅後端（值 = 出錯訊息）
+let ofModel=null, ofBackend=null;
+// 試行幾個 O&F 真係用到嘅運算（卷積、池化、LSTM 用嘅 sigmoid/tanh/切片、clip、轉整數…），逼個後端即刻編譯 shader / 載入 kernel
+async function tfProbe(tf){
+  const out=tf.tidy(()=>{
+    const x=tf.ones([2,16,12,1]), k=tf.ones([3,3,1,4]);
+    const c=tf.maxPool(tf.relu(tf.conv2d(x,k,1,'same')),[1,2],[1,2],'same');          // 2×16×6×4
+    const m=tf.matMul(c.reshape([2,16*6*4]), tf.ones([16*6*4,8]));                      // 2×8
+    const g=tf.sigmoid(m.slice([0,0],[2,4])).mul(tf.tanh(m.slice([0,4],[2,4]))).add(tf.scalar(1));
+    const cat=tf.concat([g,g],-1).transpose();
+    return tf.clipByValue(cat,0,1).mul(tf.scalar(80)).add(tf.scalar(10)).toInt();
+  });
+  const v=await out.data(); out.dispose();
+  if(!v.length||!isFinite(v[0])) throw new Error('測試運算結果唔正常');
+}
+async function useTfBackend(want){
+  const tf=mm.tf;
+  if(want&&want!=='auto') delete tfBad[want];                       // 你明確揀嘅，再試一次
+  const order=(want&&want!=='auto')?[want,...TF_ORDER.filter(x=>x!==want)]:TF_ORDER;
+  for(const name of order){
+    if(tfBad[name]) continue;
+    try{
+      if(name==='wasm'){
+        if(!(tf.wasm&&tf.wasm.setWasmPaths)){ window.tf=window.tf||tf; await loadScript(TFWASM_BASE+'tf-backend-wasm.es2017.min.js'); }
+        tf.wasm.setWasmPaths(TFWASM_BASE);
+      }
+      if(tf.getBackend()!==name){ if(!(await tf.setBackend(name))) throw new Error('初始化唔到'); }
+      await tf.ready(); await tfProbe(tf);
+      return name;
+    }catch(e){ tfBad[name]=String(e&&e.message||e||'唔得'); console.warn('TF 後端',name,'用唔到：',e); }
+  }
+  throw new Error('所有運算方式都用唔到（'+Object.keys(tfBad).map(k=>TF_NAME[k]+'：'+tfBad[k]).join('；')+'）');
+}
+// 係咪「運算後端」出錯（值得轉後端重試），而唔係音頻 / 設定問題
+const isTfBackendError=e=>/shader|webgl|gl_|texture|kernel|not registered|backend|context lost|out of memory|GPU/i.test(String(e&&e.message||e));
+/* ==TFBACKEND END== */
+async function transcribe(_tries){
   if(!S.audioFile) return;
   let timer=null;
   try{
@@ -3687,27 +3750,63 @@ async function transcribe(){
     const hk=+$('sensHigh').value; // G5 以下用一般門檻，到 C6 逐步降到 × hk
     const vec=base=>Array.from({length:88},(_,i)=>{ const m=21+i, r=Math.min(1,Math.max(0,(m-79)/5)); return base*(1-(1-hk)*r); });
     window.__ofOnVec=hk<1?vec(on):null; window.__ofFrVec=hk<1?vec(fr):null;
+    busy('檢查運算方式…','睇吓你部電腦用邊種方式跑 AI 最穩（顯示卡 → WASM → CPU）。');
+    const be=await useTfBackend($('tfBackend')?$('tfBackend').value:'auto');
+    if(ofModel&&ofBackend!==be){ try{ ofModel.dispose(); }catch(e){} ofModel=null; }   // 換咗後端，模型要重新載入
+    if(be!==ofBackend||!ofModel) busy('正在載入 AI 模型…','運算方式：'+TF_NAME[be]+(be==='webgl'?'':'（較慢，一首歌建議用「分析範圍」分段轉錄）'));
     if(!ofModel){ ofModel=new mm.OnsetsAndFrames(CKPT); await ofModel.initialize(); }
+    ofBackend=be;
     busy('解碼音頻…');
     const ctx=new (window.AudioContext||window.webkitAudioContext)();
     const buf=await decodeAny(S.audioFile, ctx);
     const st=Math.max(0,+$('clipStart').value||0); const en=Math.min(buf.duration, +$('clipEnd').value||buf.duration);
     if(en-st<1) throw new Error('分析範圍太短');
-    const sr=buf.sampleRate, a=Math.floor(st*sr), len=Math.floor((en-st)*sr);
-    const clip=ctx.createBuffer(buf.numberOfChannels, len, sr);
-    for(let c=0;c<buf.numberOfChannels;c++) clip.copyToChannel(buf.getChannelData(c).subarray(a,a+len),c);
+    const sr=buf.sampleRate, totalDur=en-st;
+    // 自動切成 16 秒定長片段（16s @ 16kHz = 500 幀，避開 WASM / 長音檔 tf.split 唔整除報錯，同時防止瀏覽器卡死）
+    const CHUNK=16, STEP=14.5, nCh=Math.max(1, Math.ceil(Math.max(0, totalDur-CHUNK)/STEP)+1);
+    const t0=performance.now(); let curSeg=1;
+    const sub=()=>`音頻長度 ${fmt(totalDur)}（分段 ${curSeg}/${nCh}）。運算方式：${TF_NAME[be]}。轉錄期間頁面可能會有少少卡，請唔好關閉。`+(be==='cpu'?'<br>CPU 好慢，建議用 3_HQ_Transcribe.bat（NVIDIA 顯示卡更快更準）。':'');
+    const tick=()=>busy(`AI 轉錄中… ${fmt((performance.now()-t0)/1000)}`, sub()); tick(); timer=setInterval(tick,500);
+    const raw=[];
+    for(let ci=0; ci<nCh; ci++){
+      curSeg=ci+1; tick();
+      await new Promise(r=>setTimeout(r,30));
+      const cStart=st+ci*STEP, cEnd=Math.min(en, cStart+CHUNK), validEnd=(ci===nCh-1)?en:(cStart+STEP+0.25);
+      const a0=Math.floor(cStart*sr), copyLen=Math.max(1, Math.min(buf.length-a0, Math.floor((cEnd-cStart)*sr)));
+      const padLen=Math.round(CHUNK*sr);   // 統一補齊至 16.0 秒，保證內部張量維度整除
+      const chunkBuf=ctx.createBuffer(1, padLen, sr);
+      const dst=chunkBuf.getChannelData(0);
+      for(let c=0;c<buf.numberOfChannels;c++){
+        const srcC=buf.getChannelData(c);
+        const gain=1/buf.numberOfChannels;
+        for(let k=0;k<copyLen;k++) dst[k]+=srcC[a0+k]*gain;
+      }
+      const ns=await ofModel.transcribeFromAudioBuffer(chunkBuf);
+      for(const n of (ns.notes||[])){
+        const s0=(n.startTime||0)+cStart, e0=Math.min(en, (n.endTime||0)+cStart);
+        if(e0<=s0 || s0>=validEnd) continue;
+        if(ci>0 && s0<cStart+0.25 && raw.some(m=>m.pitch===n.pitch && Math.abs(m.start-s0)<0.08)) continue;
+        raw.push({pitch:n.pitch, start:s0, end:e0, velocity:n.velocity||80});
+      }
+    }
     ctx.close&&ctx.close();
-    const t0=performance.now(); const sub=`音頻長度 ${fmt(en-st)}。轉錄期間頁面可能會有少少卡，請唔好關閉。`;
-    const tick=()=>busy('AI 轉錄中… '+fmt((performance.now()-t0)/1000), sub); tick(); timer=setInterval(tick,500);
-    await new Promise(r=>setTimeout(r,50));
-    const ns=await ofModel.transcribeFromAudioBuffer(clip);
     clearInterval(timer);
-    const raw=(ns.notes||[]).map(n=>({pitch:n.pitch, start:(n.startTime||0)+st, end:(n.endTime||0)+st, velocity:n.velocity||80})).filter(n=>n.end>n.start);
+    raw.sort((a,b)=>a.start-b.start);
     if(!raw.length) throw new Error('AI 搵唔到任何音符（係咪無聲或者唔係旋律樂器？）');
     S.sourceLabel='AI 轉錄'; S.fixed=null; S.pedal=[]; S.midiUrl=null; busy(null); loadRaw(raw);
   }catch(err){
     clearInterval(timer); console.error(err);
-    busy('轉錄失敗', `<span class="err">${err.message||err}</span><br><br>可以試吓：用 Chrome / Edge、縮短分析範圍，或者用 Python 高質轉錄工具整 MIDI 再匯入。<br><br><button class="btn" onclick="busy(null)">好</button>`);
+    // 運算後端（WebGL shader 編譯失敗等）出錯：記低呢個後端唔得，自動轉下一個再試
+    if(ofBackend && isTfBackendError(err) && !/所有運算方式都用唔到/.test(String(err&&err.message)) && (_tries||0)<3){
+      tfBad[ofBackend]=String(err&&err.message||err||'唔得'); try{ ofModel&&ofModel.dispose(); }catch(e){} ofModel=null; ofBackend=null;
+      busy('運算方式出錯，自動轉用另一種…', `<span class="err">${err.message||err}</span>`);
+      await new Promise(r=>setTimeout(r,800));
+      return transcribe((_tries||0)+1);
+    }
+    const hint=/shader|webgl|gl_|texture|GPU|所有運算方式/i.test(String(err&&err.message||err))
+      ? '呢個係你部電腦嘅瀏覽器 WebGL（顯示卡加速）出問題，唔係音頻或者操作錯誤。可以試：① 運算方式揀「WASM」；② Chrome 設定 → 系統 → 開「使用圖形加速」，再重新啟動 Chrome，並喺網址列輸入 chrome://gpu 睇 WebGL 係咪「Hardware accelerated」；③ 更新顯示卡驅動；④ 改用 3_HQ_Transcribe.bat（Python 高質轉錄，用 NVIDIA 顯示卡，更準更快）整 MIDI 再匯入。'
+      : '可以試吓：縮短分析範圍、運算方式揀「WASM」，或者用 3_HQ_Transcribe.bat（Python 高質轉錄工具）整 MIDI 再匯入。';
+    busy('轉錄失敗', `<span class="err">${err.message||err}</span><br><br>${hint}<br><br><button class="btn" onclick="busy(null)">好</button>`);
   }
 }
 async function importMidi(file){
@@ -3719,9 +3818,11 @@ async function importMidi(file){
 function importMidiBuffer(buf, name){
   stopAll();
   const midi=new Midi(buf); const raw=[], ped=[], tracks=[];
-  for(const t of midi.tracks){ if(t.channel===9 || t.instrument.percussion || !t.notes.length) continue;
+  for(const t of midi.tracks){ if(!t.notes.length) continue;
+    const isDrum=(t.channel===9 || !!(t.instrument && t.instrument.percussion));
     const ns=t.notes.map(n=>({pitch:n.midi, start:n.time, end:n.time+Math.max(0.03,n.duration), velocity:Math.round((n.velocity||0.7)*127)}));
-    raw.push(...ns); tracks.push({name:t.name||t.instrument.name, program:t.instrument.number, notes:ns.sort((a,b)=>a.start-b.start)});
+    raw.push(...ns);
+    tracks.push({name:t.name||(isDrum?'Drums':t.instrument.name), zh:isDrum?'爵士鼓':undefined, program:isDrum?0:t.instrument.number, drum:isDrum, vol:isDrum?-6:undefined, notes:ns.sort((a,b)=>a.start-b.start)});
     // 延音踏板（CC64）：高質轉錄工具出嘅 MIDI 會有
     let down=null; for(const c of (t.controlChanges[64]||[])){ if(c.value>=0.5){ if(down==null) down=c.time; } else if(down!=null){ ped.push({start:down,end:c.time}); down=null; } }
     if(down!=null) ped.push({start:down,end:midi.duration});
@@ -3801,7 +3902,7 @@ const TRK_ZH={'Piano':'鋼琴','Electric piano':'電鋼琴','Keyboard (musical)'
   'String section':'弦樂組','Bowed string instrument':'弦樂','Orchestra':'管弦樂','Choir':'合唱','Singing':'人聲','Male singing':'男聲','Female singing':'女聲',
   'Trumpet':'小號','Trombone':'長號','French horn':'圓號','Brass instrument':'銅管','Saxophone':'色士風','Clarinet':'單簧管','Flute':'長笛',
   'Wind instrument, woodwind instrument':'木管','Bagpipes':'風笛','Synthesizer':'合成器','Steelpan':'鋼鼓','Vocals':'人聲','Vocals (melody)':'人聲旋律',
-  'Bass':'低音','Other':'其他樂器','Right Hand':'鋼琴右手','Left Hand':'鋼琴左手'};
+  'Bass':'低音','Other':'其他樂器','Drums':'爵士鼓','Drum Kit':'爵士鼓','Percussion':'敲擊樂','Right Hand':'鋼琴右手','Left Hand':'鋼琴左手'};
 const GM_FAMILY=['鋼琴','敲擊旋律樂器','風琴','結他','低音','弦樂','合奏','銅管','簧管','笛','合成主音','合成背景','合成效果','民族樂器','敲擊','音效'];
 const TRK_COLORS=['#f59e0b','#c084fc','#f472b6','#22d3ee','#a3e635','#fb7185','#fbbf24'];
 function trackZh(name,program){ const n=(name||'').trim(); if(TRK_ZH[n]) return TRK_ZH[n];
@@ -3813,7 +3914,12 @@ function loadTracks(tracks, keepArr){
     const pi=S.pendingImport; S.pendingImport=null;   // 匯入 MusicXML：反覆記號、轉調、每行小節數照返原譜
     S.importChords=null; S.pendingApp=pi&&pi.app||null; if(pi){ if(pi.marks) S.marks=pi.marks; if(pi.keyChanges) S.keyCh=pi.keyChanges; if(pi.lineCounts) S.layout={bars:0, lines:pi.lineCounts}; if(pi.harmonies && pi.harmonies.length) S.importChords=pi.harmonies; }
     if($('lineBars')) $('lineBars').value=String(S.layout.bars||0); }   // 新歌：唔再用之前編曲嘅旋律 / 和弦
-  S.tracks=tracks.filter(t=>t.notes.length).map((t,i)=>({...t, zh:t.zh||trackZh(t.name,t.program), role:t.role||'piano', color:TRK_COLORS[i%TRK_COLORS.length]}));
+  const activeT=tracks.filter(t=>t.notes.length);
+  const isPnoT=t=>!t.drum && (/piano|鋼琴|keyboard|klavier|right hand|left hand/i.test(t.name||'') || ((t.program||0)<8 && !/vocal|sing|guitar|violin|cello|bass|drum|flute|sax|trumpet|string|other/i.test(t.name||'')));
+  S.tracks=activeT.map((t,i)=>{
+    const defRole=t.drum?'staff':(activeT.length>1?(isPnoT(t)?'piano':'staff'):'piano');
+    return {...t, zh:t.zh||trackZh(t.name,t.program), role:t.role||defRole, color:TRK_COLORS[i%TRK_COLORS.length]};
+  });
   S.opts.shift=0; showEmpty(false); $('job').classList.remove('show'); renderTrackPanel(); applyTracks(false);
   if(!keepArr && S.pendingApp) applyAppSettings(S.pendingApp); S.pendingApp=null;
 }
@@ -3837,6 +3943,8 @@ function applyTracks(keepPos){
   S.raw=Core.mergeFragments(S.rawOrig,mg);
   S.allRaw=Core.mergeFragments(on.flatMap(t=>t.notes).sort((a,b)=>a.start-b.start),mg);
   if(!S.allRaw.length){ S.allRaw=Core.mergeFragments(S.tracks.flatMap(t=>t.notes).sort((a,b)=>a.start-b.start),mg); }
+  const pitchedOn=on.filter(t=>!t.drum);
+  S.keyRaw=Core.mergeFragments((pitchedOn.length?pitchedOn:S.tracks.filter(t=>!t.drum)).flatMap(t=>t.notes).sort((a,b)=>a.start-b.start),mg);
   reanalyze(keepPos);
 }
 function renderTrackPanel(){
@@ -3846,7 +3954,7 @@ function renderTrackPanel(){
   S.tracks.forEach((t,i)=>{
     const row=document.createElement('div'); row.className='trk';
     row.innerHTML=`<i style="background:${t.role==='off'?'#555':t.role==='piano'?'#34d399':t.role==='play'?'#8b95a1':t.color}"></i><div><input value="${t.zh.replace(/"/g,'&quot;')}" title="樂器名（可以改）"><small>${t.notes.length} 粒音${t.name&&t.name!==t.zh?' · '+t.name:''}</small></div>
-      <select>${t.drum?'':'<option value="piano">鋼琴譜</option><option value="rh">鋼琴右手（單手旋律）</option><option value="both">鋼琴譜＋獨立一行</option><option value="staff">獨立一行</option>'}<option value="play">只播放（唔顯示）</option><option value="off">靜音＋隱藏</option></select>`;
+      <select>${t.drum?'<option value="staff">獨立一行（鼓譜）</option>':'<option value="piano">鋼琴譜</option><option value="rh">鋼琴右手（單手旋律）</option><option value="both">鋼琴譜＋獨立一行</option><option value="staff">獨立一行</option>'}<option value="play">只播放（唔顯示）</option><option value="off">靜音＋隱藏</option></select>`;
     const sel=row.querySelector('select'); sel.value=t.role;
     sel.onchange=()=>{ if(t.role==='rh' && sel.value!=='rh') for(const n of t.notes) if(n._hand0!==undefined){ n.hand=n._hand0; } 
       if(sel.value==='rh') for(const n of t.notes) if(n._hand0===undefined) n._hand0=n.hand??null;
@@ -3856,7 +3964,7 @@ function renderTrackPanel(){
   });
 }
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{ const k=b.dataset.preset;
-  for(const t of S.tracks){ if(t.drum) continue; if(k==='piano') t.role='piano'; else if(k==='split') t.role='staff'; else t.role=/vocal|singing|人聲/i.test(t.name+t.zh)?'both':'piano'; }
+  for(const t of S.tracks){ if(t.drum){ t.role=(k==='split')?'staff':'play'; continue; } if(k==='piano') t.role='piano'; else if(k==='split') t.role='staff'; else t.role=/vocal|singing|人聲/i.test(t.name+t.zh)?'both':'piano'; }
   renderTrackPanel(); applyTracks(true); });
 $('btnTrk').onclick=e=>{ e.stopPropagation(); $('trkMenu').classList.toggle('open'); };
 $('trkPop').onclick=e=>e.stopPropagation();
@@ -3868,7 +3976,7 @@ function reanalyze(keepPos){
   if(S.dirty && !S.discardOK && !confirm('呢個改動會重新編排成份譜，你喺「編輯譜」做嘅修改會冇咗。確定繼續？')){ $('bpm').value=S.arr.bpm; return; }
   if(S.dirty) S.discardOK=true;
   const src0=S.allRaw&&S.allRaw.length?S.allRaw:S.raw;
-  S.an = S.fixed ? Core.linearAnalysis(src0, S.opts.bpm||S.fixed.bpm, S.opts.B, S.fixed.key) : Core.analyze(src0,{bpm:S.opts.bpm, beatsPerBar:S.opts.B, downbeatShift:S.opts.shift});
+  S.an = S.fixed ? Core.linearAnalysis(S.keyRaw&&S.keyRaw.length?S.keyRaw:src0, S.opts.bpm||S.fixed.bpm, S.opts.B, S.fixed.key) : Core.analyze(src0,{bpm:S.opts.bpm, beatsPerBar:S.opts.B, downbeatShift:S.opts.shift, keyNotes:S.keyRaw});
   $('bpm').value=S.an.bpm; $('bpm').title=S.opts.bpm?'手動設定':'自動偵測';
   $('keysel').options[0].textContent='自動（'+S.an.key.name.replace(/m$/,' 小調').replace(/^([A-G][#b]?)$/,'$1 大調')+'）';
   rearrange(false); if(q) seekQ(q);
@@ -3916,8 +4024,9 @@ function rearrange(keepPos){
   for(let l=1;l<=5;l++){ const a=Core.arrange(S.raw,S.an,l,o); S.counts[l]=a.rh.length+a.lh.length; if(l===S.level) S.arr=a; $('cnt'+l).textContent=S.counts[l]+' 粒音'; }
   if(keepClefs) S.arr.clefs=keepClefs;
   if(S.fixed && S.level===5) applyImportedMarks(S.arr);
-  S.arr.parts=(S.tracks||[]).filter(t=>t.role==='staff'||t.role==='both'||t.role==='play').map(t=>({...Core.arrangePart(Core.mergeFragments(t.notes,S.fixed?0:S.opts.merge),S.an,t.role==='play'?5:S.level,S.arr.totalBars,S.arr.B,t.program),
+  S.arr.parts=(S.tracks||[]).filter(t=>t.role==='staff'||t.role==='both'||t.role==='play').map(t=>({...Core.arrangePart(Core.mergeFragments(t.notes,S.fixed||t.drum?0:S.opts.merge),S.an,t.role==='play'?5:S.level,S.arr.totalBars,S.arr.B,t.program,!!t.drum),
     label:t.zh, short:t.zh.slice(0,2), program:t.program, color:t.color, name:t.name, hidden:t.hiddenStaff??(t.role==='play'), drum:!!t.drum, vol:t.vol, inst:t.inst||undefined}));
+  if(!S.raw.length && S.arr.parts.length){ const visCnt=S.arr.parts.filter(p=>!p.hidden).reduce((s,p)=>s+p.notes.length,0); $('cnt'+S.level).textContent=visCnt+' 粒音'; }
   if(userParts.length){ S.arr.parts.push(...userParts); Core.layoutBars(S.arr, !userParts.some(p=>p.notes.some(n=>n.e>S.arr.totalBars*S.arr.barSteps))); }
   linkHairpins(S.arr);
   refreshChrome(); syncTimesig();
@@ -4174,7 +4283,7 @@ const Inst=(()=>{
   const cache=new Map(); let kit=null, verb=null;
   function bus(){ if(!verb){ verb=new Tone.Reverb({decay:2.4, wet:0.22}).toDestination(); } return verb; }
   return { releaseAll(){ for(const sm of cache.values()) try{ sm.releaseAll(); }catch(e){} },
-    forPart(p){ if(p.drum){ if(!kit) kit=makeKit(new Tone.Volume(-6).toDestination()); return kit; } if(!p.program || !p.notes.length) return null;
+    forPart(p){ if(p.drum){ if(!kit){ const kv=new Tone.Volume(p.vol??-6).toDestination(); kit=Object.assign(makeKit(kv),{volume:kv.volume}); } else if(kit.volume && p.vol!=null) kit.volume.value=p.vol; return kit; } if(!p.program || !p.notes.length) return null;
       // 音量唔放入 key：拉音量唔使重新載入音色，即刻生效
       const ps=p.notes.map(n=>n.pitch), lo=p.lo??Math.min(...ps), hi=p.hi??Math.max(...ps), key=p.program+':'+lo+':'+hi;
       if(!cache.has(key)) cache.set(key, makeGM(p.program, lo, hi, p.vol, bus())); const sm=cache.get(key); try{ sm.volume.value=p.vol??-6; }catch(e){} return sm; } };
@@ -4945,12 +5054,16 @@ function parseMusicXML(text){
   let appSet=null; for(const mf of doc.querySelectorAll('identification miscellaneous-field')) if(mf.getAttribute('name')==='music-editor-settings'){ try{ appSet=JSON.parse(mf.textContent); }catch(e){} }
   const names={}; doc.querySelectorAll('part-list > score-part').forEach(sp=>{ const mp=txt(sp,'midi-instrument > midi-program'), vo=txt(sp,'midi-instrument > volume'), id=sp.getAttribute('id');
     const mine=appSet && (appSet.parts||[]).find(x=>x.id===id);
-    names[id]={name:txt(sp,'part-name'), program:+(mp||1)-1, hasProgram:!!mp, vol:mine?mine.vol:(vo!==''&&vo!=null&&+vo>0?Math.round(20*Math.log10(+vo/100))-4:undefined), volPct:vo!==''&&vo!=null?+vo:undefined, inst:mine?mine.inst:undefined, hidden:mine?mine.hidden:undefined}; });
+    const chs=[...sp.querySelectorAll('midi-instrument > midi-channel')].map(c=>+c.textContent.trim());
+    const unpMap={}; sp.querySelectorAll('midi-instrument').forEach(mi=>{ const iid=mi.getAttribute('id'), up=txt(mi,'midi-unpitched'); if(iid && up) unpMap[iid]=Math.max(27,Math.min(87,+up-1)); });
+    const pname=txt(sp,'part-name');
+    const isDrum=!!(mine&&mine.drum) || chs.includes(10) || /drum|perc|爵士鼓|敲擊/i.test(pname);
+    names[id]={name:pname, program:isDrum?0:+(mp||1)-1, hasProgram:!!mp, drum:isDrum, unpMap, vol:mine?mine.vol:(vo!==''&&vo!=null&&+vo>0?Math.round(20*Math.log10(+vo/100))-4:undefined), volPct:vo!==''&&vo!=null?+vo:undefined, inst:mine?mine.inst:undefined, hidden:mine?mine.hidden:undefined}; });
   let swingImp=null;
   const warn=[]; let bpm=0, fifths=null, mode='major'; const keyChange=new Set();
   // ---- 第一步：逐個聲部、逐個小節讀（位置以四分音符計，相對小節開頭）----
   const P=[...doc.querySelectorAll('score-partwise > part')].map((part,pi)=>{
-    let div=1, staves=1, trans=0, vel=80, pendDyn=null, time=null, partKey=null;
+    const pInfo=names[part.getAttribute('id')]||{}; let div=1, staves=1, trans=0, vel=80, pendDyn=null, time=null, partKey=null, isPerc=!!pInfo.drum;
     const M=kids(part,'measure').map(meas=>{
       const info={notes:[], ped:[], harm:[], wedges:[], len:0, implicit:meas.getAttribute('implicit')==='yes', time:null, fwd:false, back:0, ending:null, jump:{}, key:null,
         newSys:!!q(meas,':scope > print[new-system="yes"], :scope > print[new-page="yes"]')};
@@ -4959,7 +5072,7 @@ function parseMusicXML(text){
         const t=snd.getAttribute('tempo'); if(t && !bpm) bpm=+t; };
       for(const el of meas.children){
         const tag=el.nodeName;
-        if(tag==='attributes'){ const d=txt(el,'divisions'); if(d) div=+d; const st=txt(el,'staves'); if(st) staves=+st;
+        if(tag==='attributes'){ const d=txt(el,'divisions'); if(d) div=+d; const st=txt(el,'staves'); if(st) staves=+st; if(txt(el,'clef > sign')==='percussion') isPerc=true;
           const tr=q(el,'transpose'); if(tr) trans=(+txt(tr,'chromatic')||0)+12*(+txt(tr,'octave-change')||0);
           if(q(el,'time > beats')){ const bt=txt(el,'time > beats').split('+').reduce((a,x)=>a+(+x||0),0); time={beats:bt||4, beatType:+txt(el,'time > beat-type')||4}; info.time=time; }
           if(q(el,'key > fifths')){ const kf=+txt(el,'key > fifths'); if(fifths==null){ fifths=kf; mode=txt(el,'key > mode')||'major'; }
@@ -4995,8 +5108,18 @@ function parseMusicXML(text){
           const dur=(+txt(el,':scope > duration')||0)/div; const isChord=!!q(el,':scope > chord');
           if(q(el,':scope > grace') || q(el,':scope > cue')) continue;     // 倚音 / 提示音：唔計時間
           const start=isChord?lastStart:pos;
-          if(!q(el,':scope > rest') && q(el,':scope > pitch')){
-            const alt=Math.round(+txt(el,'pitch > alter')||0), midi=12*(+txt(el,'pitch > octave')+1)+STEP[txt(el,'pitch > step')]+alt+trans;
+          if(!q(el,':scope > rest') && (q(el,':scope > pitch') || q(el,':scope > unpitched'))){
+            let alt=0, midi=38;
+            if(q(el,':scope > unpitched')){
+              isPerc=true;
+              const iid=q(el,':scope > instrument')?.getAttribute('id');
+              if(iid && pInfo.unpMap && pInfo.unpMap[iid]!=null) midi=pInfo.unpMap[iid];
+              else { const ds=txt(el,'unpitched > display-step'), dox=+txt(el,'unpitched > display-octave')||5, nh=txt(el,':scope > notehead');
+                const k=ds+dox+(nh==='x'?'x':'');
+                midi=({F4:36,E4:35,C5:38,C5x:37,G5x:42,G5:43,A5x:49,F5x:51,D4x:44,A4:41,D5:45,E5:48})[k]||(nh==='x'?42:dox<=4?36:38); }
+            } else {
+              alt=Math.round(+txt(el,'pitch > alter')||0); midi=12*(+txt(el,'pitch > octave')+1)+STEP[txt(el,'pitch > step')]+alt+trans;
+            }
             const staff=+(txt(el,':scope > staff')||1), voice=+(txt(el,':scope > voice')||1);
             const ties=kids(el,'tie').map(t=>t.getAttribute('type'));
             const art={stacc:!!q(el,'notations staccato, notations staccatissimo, notations spiccato'), accent:!!q(el,'notations accent')};
@@ -5024,7 +5147,7 @@ function parseMusicXML(text){
         else { const n=ns.find(n=>n.qs>=w.at-1e-3); if(n) n.hpS=w.t; } }
       return info;
     });
-    return {id:part.getAttribute('id'), M, staves, trans};
+    return {id:part.getAttribute('id'), M, staves, trans, drum:isPerc};
   });
   if(!P.length || !P[0].M.length) throw new Error('樂譜入面冇小節');
   // ---- 第二步：每個小節嘅長度（以拍號為準；弱起 / 不完整小節用實際長度）----
@@ -5102,7 +5225,7 @@ function parseMusicXML(text){
     });
     if(!notes.length) return;
     const info=names[pp.id]||{name:'Part '+(pi+1),program:0};
-    tracks.push({name:info.name||('Part '+(pi+1)), program:info.program, hasProgram:info.hasProgram, notes, staves:pp.staves, vol:info.vol, inst:info.inst, hidden:info.hidden, volPct:info.volPct});
+    tracks.push({name:info.name||('Part '+(pi+1)), program:info.program, hasProgram:info.hasProgram, drum:!!(pp.drum||info.drum), notes, staves:pp.staves, vol:info.vol, inst:info.inst, hidden:info.hidden, volPct:info.volPct});
   });
   if(!tracks.length) throw new Error('樂譜入面冇音符');
   const harmonies=[]; { const hp=P.find(pp=>pp.M.some(m=>m&&m.harm.length)); if(hp) order.forEach((k,j)=>{ const m=hp.M[k]; if(m) for(const h of m.harm) harmonies.push({...h, q:off[j]+h.q+(0)}); }); }
@@ -5113,14 +5236,14 @@ function parseMusicXML(text){
   const meter=(t0.beatType!==4 && Math.abs(B-barQ)<1e-6)?{beats:t0.beats, beatType:t0.beatType}:null;
   let out=tracks.map(t=>{
     const named=t.name && !/^(part|p)\s*\d+$/i.test(t.name);
-    const isPiano=t.staves>=2 || /piano|鋼琴|keyboard|klavier|pianoforte/i.test(t.name) || (!named && t.program<8);
+    const isPiano=!t.drum && (t.staves>=2 || /piano|鋼琴|keyboard|klavier|pianoforte/i.test(t.name) || (!named && t.program<8));
     // 每行譜嘅主聲部 = 嗰行最細嘅聲部號碼；其他聲部（例如長音）係第二聲部
     const prim={}; for(const n of t.notes) prim[n.staff]=Math.min(prim[n.staff]??99, n.voice);
     const ns=t.notes.map(n=>{ const sec0=toSec(n.qs), sec1=toSec(n.qe), len=sec1-sec0;
       return {pitch:n.midi, start:sec0, end:n.art.stacc?sec0+Math.min(len*0.35,0.18):sec1, velocity:n.vel, art:n.art, slur:n.slur, dyn0:n.dyn0, ly:n.ly, orn:n.orn, sp:n.sp, hpS:n.hpS, hpE:n.hpE,
         qs:n.qs+pick, qe:n.qe+pick, v2:isPiano && t.staves>=2 && n.voice!==prim[n.staff] ? true : undefined,
         hand:isPiano?(t.staves>=2?(n.staff===1?'r':'l'):(n.midi>=60?'r':'l')):undefined}; });
-    return {name:isPiano?'Piano':t.name, zh:isPiano?'鋼琴':t.name, program:t.program, notes:ns.sort((a,b)=>a.start-b.start), role:isPiano?'piano':'staff', vol:isPiano?undefined:t.vol, inst:t.inst, hiddenStaff:t.hidden, volPct:t.volPct};
+    return {name:isPiano?'Piano':t.name, zh:isPiano?'鋼琴':(t.drum?(trackZh(t.name,0)||'爵士鼓'):trackZh(t.name,t.program)), program:t.drum?0:t.program, drum:!!t.drum, notes:ns.sort((a,b)=>a.start-b.start), role:isPiano?'piano':'staff', vol:isPiano?undefined:(t.vol??(t.drum?-6:undefined)), inst:t.inst, hiddenStaff:t.hidden, volPct:t.volPct};
   });
   // 掃描（Audiveris）認唔到鋼琴大括號：每行譜變咗一個叫「Voice」/「Part 1」嘅聲部 → 全部係通用名就當鋼琴：高音譜 = 右手、低音譜 = 左手
   { const gen=t=>!t.name || /^(voice|part|p|staff|track|instrument)\s*\d*$/i.test(String(t.name).trim());
@@ -5132,8 +5255,9 @@ function parseMusicXML(text){
       out[0].role='rh'; for(const n of out[0].notes){ n.hand='r'; n.v2=undefined; } } }
   // 掃描（Audiveris）有時將某幾頁嘅鋼琴譜當咗做另外嘅聲部（例如叫「Voice」），而嗰幾個小節鋼琴就冇音：併返入鋼琴
   const pianoT=out.find(t=>t.role==='piano');
-  if(pianoT && out.length>1){ const barOf=q=>Math.floor((q+1e-6)/barQ), pb=new Set(pianoT.notes.map(n=>barOf(n.qs)));
-    const cands=out.filter(t=>t!==pianoT && t.role!=='piano' && t.notes.length).filter(t=>t.notes.filter(n=>pb.has(barOf(n.qs))).length<=t.notes.length*0.25);
+  if(pianoT && out.length>1){ const gen2=t=>!t.name || /^(voice|part|p|staff|track|instrument)\s*\d*$/i.test(String(t.name).trim());
+    const barOf=q=>Math.floor((q+1e-6)/barQ), pb=new Set(pianoT.notes.map(n=>barOf(n.qs)));
+    const cands=out.filter(t=>t!==pianoT && t.role!=='piano' && !t.drum && gen2(t) && t.notes.length).filter(t=>t.notes.filter(n=>pb.has(barOf(n.qs))).length<=t.notes.length*0.25);
     if(cands.length){ const med=t=>{ const ps=t.notes.map(n=>n.pitch).sort((a,b)=>a-b); return ps[ps.length>>1]; }; cands.sort((a,b)=>med(b)-med(a));
       cands.forEach((t,i)=>{ for(const n of t.notes){ n.hand=cands.length>=2?(i===0?'r':'l'):(n.pitch>=60?'r':'l'); n.v2=undefined; pianoT.notes.push(n); } });
       out=out.filter(t=>!cands.includes(t)); pianoT.notes.sort((a,b)=>a.start-b.start); warn.push(`掃描出嚟有 ${cands.length} 行譜俾當咗做其他樂器（其實係鋼琴），已經併返入鋼琴譜`); } }
@@ -5205,16 +5329,22 @@ function drawPreview(L, idx){
 let PDFL=null, PDFi=0, pdfTimer=null;
 async function refreshPdfPreview(){ $('pdStatus').textContent='排版中…'; try{ PDFL=await layoutPDF(pdfSettings()); PDFi=Math.min(PDFi,PDFL.pages.length-1); drawPreview(PDFL,PDFi); $('pdStatus').textContent=`共 ${PDFL.pages.length} 頁`; }catch(e){ console.error(e); $('pdStatus').textContent='排版失敗：'+e.message; } }
 // 印邊啲譜行：鋼琴右手 / 左手、每種樂器（只係 PDF 用，唔會改到份譜）
-function pdfStaffList(){ const a=S.arr, out=[]; const parts=(a.parts||[]).map((p,i)=>[p,i]).filter(([p])=>!p.hidden && (!p.drum||p.user));
+function pdfStaffList(){ const a=S.arr, out=[]; const parts=(a.parts||[]).map((p,i)=>[p,i]).filter(([p])=>!p.hidden);
   const piano=!(parts.length>0 && !a.rh.length && !a.lh.length && !a.showPiano);
-  parts.forEach(([p,i])=>out.push(['P'+i, p.label||('樂器 '+(i+1))])); if(piano){ out.push(['RH','鋼琴右手（高音譜）']); out.push(['LH','鋼琴左手（低音譜）']); } return out; }
+  parts.forEach(([p,i])=>out.push(['P'+i, (p.label||('樂器 '+(i+1)))+(p.drum?'（鼓譜）':'')])); if(piano){ out.push(['RH','鋼琴右手（高音譜）']); out.push(['LH','鋼琴左手（低音譜）']); } return out; }
 function pdfHide(){ return new Set([...document.querySelectorAll('#pdStaves input[data-k]')].filter(c=>!c.checked).map(c=>c.dataset.k)); }
 function drawPdfStaves(){ const L=pdfStaffList(), box=$('pdStaves'); if(L.length<2){ box.innerHTML=''; return; }
-  const keep=S.pdfHide||new Set(), e=x=>String(x).replace(/[<&]/g,c=>({'<':'&lt;','&':'&amp;'})[c]);
-  box.innerHTML='<b>印邊啲譜行</b>'+L.map(([k,zh])=>`<label><input type="checkbox" data-k="${k}" ${keep.has(k)?'':'checked'}> ${e(zh)}</label>`).join('')
-    +'<p class="muted" style="margin:4px 0 0">剔走嘅譜行唔會印（份譜本身唔變）。例如淨係要大提琴：剔走鋼琴右手同左手。</p>';
-  box.querySelectorAll('input[data-k]').forEach(c=>c.onchange=()=>{ if(L.every(([k])=>!box.querySelector(`input[data-k="${k}"]`).checked)){ c.checked=true; $('pdStatus').textContent='最少要印一行譜'; return; }
-    S.pdfHide=pdfHide(); clearTimeout(pdfTimer); pdfTimer=setTimeout(refreshPdfPreview,150); }); }
+  const valid=new Set(L.map(([k])=>k)); const keep=new Set([...(S.pdfHide||[])].filter(k=>valid.has(k)));
+  if(keep.size>=L.length) keep.clear();
+  const hasPiano=valid.has('RH')||valid.has('LH');
+  const e=x=>String(x).replace(/[<&]/g,c=>({'<':'&lt;','&':'&amp;'})[c]);
+  box.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px"><b>印邊啲樂器 / 譜行</b><span><button type="button" class="mini" id="pdAll">全選</button>'+(hasPiano?' <button type="button" class="mini" id="pdOnlyPno">只印鋼琴</button>':'')+'</span></div>'
+    +L.map(([k,zh])=>`<label><input type="checkbox" data-k="${k}" ${keep.has(k)?'':'checked'}> ${e(zh)}</label>`).join('')
+    +'<p class="muted" style="margin:4px 0 0">自由勾選要列入 PDF 嘅樂器（份譜本身唔會變），右邊即刻預覽。</p>';
+  const sync=()=>{ S.pdfHide=pdfHide(); clearTimeout(pdfTimer); pdfTimer=setTimeout(refreshPdfPreview,150); };
+  box.querySelectorAll('input[data-k]').forEach(c=>c.onchange=()=>{ if(L.every(([k])=>!box.querySelector(`input[data-k="${k}"]`).checked)){ c.checked=true; $('pdStatus').textContent='最少要印一行譜'; return; } sync(); });
+  $('pdAll').onclick=()=>{ box.querySelectorAll('input[data-k]').forEach(c=>c.checked=true); sync(); };
+  if($('pdOnlyPno')) $('pdOnlyPno').onclick=()=>{ box.querySelectorAll('input[data-k]').forEach(c=>c.checked=(c.dataset.k==='RH'||c.dataset.k==='LH')); sync(); }; }
 function exportPDF(){ if(!S.arr) return;
   try{ const saved=JSON.parse(localStorage.getItem('os.pdf')||'{}'); for(const [k,v] of Object.entries(saved)) if($(k)) $(k).value=v; }catch(e){}
   drawPdfStaves(); $('pdfDlg').hidden=false; PDFi=0; refreshPdfPreview(); }
@@ -7064,7 +7194,7 @@ const PartsUI=(()=>{
         if(!old || p.label===old.zh){ p.label=I.zh; p.short=I.zh.slice(0,2); }
         Object.assign(p,{inst:I.id, name:I.id, program:I.program, clef:I.clef, drum:!!I.drum, lo:I.drum?undefined:I.lo, hi:I.drum?undefined:I.hi, vol:I.vol}); Ed.changed(); draw(); };
       // 拉嘅時候即刻生效（播緊都聽到分別），唔使重新載入音色
-      row.querySelector('.ptVol').oninput=ev=>{ p.vol=+ev.target.value; row.querySelector('.vtx').textContent=dbTxt(p.vol); const sm=!p.drum&&p.notes.length?Inst.forPart(p):null; if(sm&&sm.volume) sm.volume.value=p.vol; S.dirty=true; };
+      row.querySelector('.ptVol').oninput=ev=>{ p.vol=+ev.target.value; row.querySelector('.vtx').textContent=dbTxt(p.vol); const sm=p.notes.length?Inst.forPart(p):null; if(sm&&sm.volume) sm.volume.value=p.vol; S.dirty=true; };
       row.querySelector('.ptVol').onchange=()=>{ if(!S.playing) buildPart(); };
       row.querySelector('.ptShow').onchange=ev=>{ Ed.snap(); p.hidden=!ev.target.checked; Ed.clearSel(); Ed.changed(); };
       row.querySelector('.ptUp').onclick=()=>{ if(!i) return; Ed.snap(); [a.parts[i-1],a.parts[i]]=[a.parts[i],a.parts[i-1]]; Ed.clearSel(); Ed.changed(); draw(); };
