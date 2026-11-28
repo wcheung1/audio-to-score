@@ -1,0 +1,628 @@
+/* ==================== v29 AI 聽聲自動翻頁 & 琴架全螢幕看譜樣式 (css/follower.css) ==================== */
+#btnFollower{
+  border-color:#2e5c7a;
+  background:linear-gradient(135deg,#152736 0%,#132f33 100%);
+  color:#d9f3ff;
+  font-weight:600;
+}
+#btnFollower:hover{
+  border-color:#38bdf8;
+  background:linear-gradient(135deg,#1b3549 0%,#173c41 100%);
+}
+#btnFollower.on{
+  background:#0ea5e9;
+  border-color:#38bdf8;
+  color:#041926;
+  font-weight:700;
+  box-shadow:0 0 0 2px rgba(56,189,248,.35);
+}
+#btnStandMode{
+  border-color:#4b5563;
+  background:#1f2730;
+  color:#eef6ff;
+  font-weight:600;
+}
+#btnStandMode:hover{
+  border-color:#7dd3fc;
+  background:#283442;
+}
+
+/* 編輯頁內的自動翻頁控制列 */
+.flbar{
+  display:none;
+  flex-basis:100%;
+  flex-direction:column;
+  gap:7px;
+  background:linear-gradient(180deg,#0f2030 0%,#0c1722 100%);
+  border:1px solid #24577a;
+  border-radius:10px;
+  padding:9px 12px;
+  color:#e6f6ff;
+  font-size:13px;
+}
+body.following .flbar{
+  display:flex;
+}
+.fl-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 10px;
+  align-items:center;
+}
+.fl-row + .fl-row{
+  padding-top:6px;
+  border-top:1px solid rgba(125,211,252,.15);
+}
+.fl-grp{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  padding-right:10px;
+  border-right:1px solid rgba(125,211,252,.18);
+}
+.fl-grp:last-child{
+  border-right:0;
+  padding-right:0;
+}
+.flbar label{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  color:#c6e4f7;
+  font-size:12.5px;
+  cursor:pointer;
+}
+.flbar select,
+.flbar input[type="number"]{
+  background:#08121b;
+  border:1px solid #2a5d80;
+  border-radius:6px;
+  padding:3px 6px;
+  color:#effaff;
+  font-size:12.5px;
+}
+.flbar input[type="number"]{
+  width:56px;
+  text-align:center;
+}
+.flbar input[type="range"]{
+  width:88px;
+  accent-color:#38bdf8;
+}
+
+.fl-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 10px;
+  border-radius:7px;
+  border:1px solid #2b648a;
+  background:#133147;
+  color:#e6f6ff;
+  font-size:12.5px;
+  cursor:pointer;
+  white-space:nowrap;
+  user-select:none;
+  transition:background .12s,border-color .12s;
+}
+.fl-btn:hover{
+  background:#1a425e;
+  border-color:#49a9e0;
+}
+.fl-btn.primary{
+  background:#0ea5e9;
+  border-color:#38bdf8;
+  color:#031824;
+  font-weight:700;
+}
+.fl-btn.primary:hover{
+  background:#38bdf8;
+}
+.fl-btn.listening{
+  background:#10b981;
+  border-color:#34d399;
+  color:#042419;
+  font-weight:700;
+}
+.fl-btn.warn{
+  background:#7c2d12;
+  border-color:#ea580c;
+  color:#ffedd5;
+  font-weight:600;
+}
+.fl-btn.danger{
+  background:#451a1d;
+  border-color:#b91c1c;
+  color:#fee2e2;
+}
+.fl-btn.on{
+  background:#2563eb;
+  border-color:#60a5fa;
+  color:#fff;
+  font-weight:600;
+}
+
+/* 狀態與診斷條 */
+.fl-hud{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  align-items:center;
+  background:rgba(0,0,0,.28);
+  border:1px solid rgba(125,211,252,.18);
+  border-radius:8px;
+  padding:6px 10px;
+  font-size:12.5px;
+}
+.fl-led{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-weight:600;
+}
+.fl-led i{
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  display:inline-block;
+  background:#64748b;
+  box-shadow:0 0 0 2px rgba(100,116,139,.25);
+}
+.fl-led.high i{ background:#10b981; box-shadow:0 0 8px #10b981; }
+.fl-led.mid i{ background:#f59e0b; box-shadow:0 0 8px #f59e0b; }
+.fl-led.low i{ background:#ef4444; box-shadow:0 0 8px #ef4444; }
+.fl-led.midi i{ background:#38bdf8; box-shadow:0 0 8px #38bdf8; }
+.fl-led.paused i{ background:#94a3b8; }
+
+.fl-meter{
+  display:inline-block;
+  width:92px;
+  height:9px;
+  border-radius:5px;
+  background:#071018;
+  border:1px solid #285675;
+  overflow:hidden;
+  vertical-align:middle;
+}
+.fl-meter i{
+  display:block;
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#22c55e 0%,#38bdf8 60%,#f59e0b 88%,#ef4444 100%);
+  transition:width .05s linear;
+}
+.fl-pos{
+  font-weight:700;
+  color:#fef08a;
+  font-variant-numeric:tabular-nums;
+}
+.fl-chroma{
+  color:#7dd3fc;
+  font-variant-numeric:tabular-nums;
+  min-width:74px;
+}
+.fl-hint{
+  margin-left:auto;
+  color:#94b8d0;
+  font-size:12px;
+}
+
+/* 主譜面實時追蹤游標 */
+#paper svg .fl-cursor{
+  stroke:#0ea5e9;
+  stroke-width:3.2;
+  opacity:.9;
+  pointer-events:none;
+}
+body.following .sheet{
+  outline:3px solid rgba(14,165,233,.32);
+}
+
+/* ==================== 琴架全螢幕看譜模式 (Stand Mode Overlay) ==================== */
+.stand-ov{
+  position:fixed;
+  inset:0;
+  z-index:96;
+  background:#f8f9fa;
+  color:#111827;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.stand-ov[hidden]{
+  display:none !important;
+}
+.stand-ov.night{
+  background:#12151a;
+  color:#e5e7eb;
+}
+
+/* 頂部浮動工具列（可收起，專為琴架無干擾設計） */
+.stand-bar{
+  flex:none;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 10px;
+  padding:8px 14px;
+  background:rgba(15,24,34,.95);
+  color:#e8f4fc;
+  border-bottom:1px solid #253c52;
+  font-size:13px;
+  transition:transform .2s ease, opacity .2s ease;
+  z-index:5;
+}
+.stand-ov.hud-min .stand-bar{
+  display:none;
+}
+.stand-title{
+  font-weight:700;
+  font-size:15px;
+  color:#fff;
+  max-width:210px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.stand-bar select,
+.stand-bar input[type="number"]{
+  background:#0a131c;
+  border:1px solid #2b4d68;
+  border-radius:6px;
+  color:#eef7ff;
+  padding:4px 7px;
+  font-size:12.5px;
+}
+.stand-bar label{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  font-size:12.5px;
+  color:#c5dfef;
+}
+.stand-seg{
+  display:inline-flex;
+  background:#091018;
+  border:1px solid #25455e;
+  border-radius:8px;
+  padding:2px;
+  gap:2px;
+}
+.stand-seg button{
+  border:0;
+  background:transparent;
+  color:#9cc0d8;
+  padding:4px 10px;
+  border-radius:6px;
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+}
+.stand-seg button.on{
+  background:#0ea5e9;
+  color:#031824;
+}
+
+/* 收起工具列時的輕量懸浮角標 */
+.stand-mini-hud{
+  position:fixed;
+  top:10px;
+  right:14px;
+  z-index:99;
+  display:none;
+  align-items:center;
+  gap:8px;
+  padding:6px 12px;
+  border-radius:999px;
+  background:rgba(15,24,34,.84);
+  border:1px solid rgba(125,211,252,.35);
+  color:#e8f6ff;
+  font-size:12.5px;
+  box-shadow:0 6px 20px rgba(0,0,0,.28);
+  backdrop-filter:blur(4px);
+}
+.stand-ov.hud-min .stand-mini-hud{
+  display:inline-flex;
+}
+
+/* 琴架譜面主體 */
+.stand-stage{
+  flex:1;
+  min-height:0;
+  position:relative;
+  overflow-y:auto;
+  overflow-x:hidden;
+  padding:14px 18px 26px;
+  scroll-behavior:smooth;
+}
+.stand-ov.mode-page .stand-stage,
+.stand-ov.mode-half .stand-stage{
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  padding:10px 18px 14px;
+}
+
+.stand-sheet{
+  max-width:1280px;
+  width:100%;
+  margin:0 auto;
+  background:#ffffff;
+  color:#111;
+  border-radius:8px;
+  box-shadow:0 2px 14px rgba(0,0,0,.08);
+  padding:12px 18px 18px;
+}
+.stand-ov.night .stand-sheet{
+  background:#1a1e24;
+  color:#f3f4f6;
+  box-shadow:0 2px 16px rgba(0,0,0,.45);
+}
+.stand-ov.night .stand-sys svg path,
+.stand-ov.night .stand-sys svg text,
+.stand-ov.night .stand-sys svg line{
+  fill:#eef2f6;
+  stroke:#eef2f6;
+}
+.stand-ov.night .stand-sys svg .st-cursor{
+  stroke:#38bdf8 !important;
+}
+
+/* 每一行系統（五線譜或簡譜） */
+.stand-sys{
+  position:relative;
+  margin-bottom:8px;
+  padding:4px 6px;
+  border-radius:8px;
+  border:2px solid transparent;
+  transition:border-color .16s, background .16s;
+  cursor:pointer;
+}
+.stand-sys:hover{
+  background:rgba(14,165,233,.04);
+}
+.stand-sys.active{
+  border-color:rgba(14,165,233,.48);
+  background:rgba(14,165,233,.045);
+}
+.stand-sys-tag{
+  position:absolute;
+  top:3px;
+  right:8px;
+  font-size:11px;
+  font-weight:700;
+  color:#64748b;
+  background:rgba(241,245,249,.9);
+  padding:1px 6px;
+  border-radius:999px;
+  pointer-events:none;
+}
+.stand-ov.night .stand-sys-tag{
+  background:rgba(30,41,59,.9);
+  color:#94a3b8;
+}
+.stand-sys svg{
+  display:block;
+  width:100%;
+  height:auto;
+}
+.stand-sys svg .st-cursor{
+  stroke:#0ea5e9;
+  stroke-width:3.6;
+  opacity:.92;
+  pointer-events:none;
+}
+
+/* 半頁預載分隔布局 */
+.stand-half-wrap{
+  max-width:1280px;
+  width:100%;
+  flex:1;
+  min-height:0;
+  margin:0 auto;
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  background:#ffffff;
+  border-radius:10px;
+  box-shadow:0 3px 18px rgba(0,0,0,.1);
+  overflow:hidden;
+}
+.stand-ov.night .stand-half-wrap{
+  background:#1a1e24;
+}
+.stand-half-slot{
+  flex:1;
+  min-height:0;
+  overflow:hidden;
+  padding:8px 16px;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+}
+.stand-half-slot.preloaded{
+  background:rgba(14,165,233,.03);
+}
+.stand-half-divider{
+  flex:none;
+  height:24px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 16px;
+  background:linear-gradient(90deg,rgba(14,165,233,.14),rgba(16,185,129,.12));
+  border-top:2px dashed #0ea5e9;
+  border-bottom:1px solid rgba(14,165,233,.25);
+  font-size:11.5px;
+  font-weight:700;
+  color:#0369a1;
+}
+.stand-ov.night .stand-half-divider{
+  color:#7dd3fc;
+}
+
+/* 整頁翻頁布局 */
+.stand-page-wrap{
+  max-width:1280px;
+  width:100%;
+  flex:1;
+  min-height:0;
+  margin:0 auto;
+  background:#ffffff;
+  border-radius:10px;
+  box-shadow:0 3px 18px rgba(0,0,0,.1);
+  padding:12px 18px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-start;
+}
+.stand-ov.night .stand-page-wrap{
+  background:#1a1e24;
+}
+
+/* 琴架模式：大字簡譜＋歌詞排版 */
+.st-jp-line{
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:8px;
+  padding:6px 4px;
+}
+.st-jp-bar{
+  position:relative;
+  border:1.5px solid #dbe2ea;
+  border-radius:9px;
+  padding:18px 8px 8px;
+  background:#fbfdff;
+  cursor:pointer;
+  transition:border-color .15s, background .15s, box-shadow .15s;
+}
+.stand-ov.night .st-jp-bar{
+  background:#141920;
+  border-color:#2c3948;
+}
+.st-jp-bar:hover{
+  border-color:#38bdf8;
+}
+.st-jp-bar.cur{
+  border-color:#0ea5e9;
+  background:#ecfeff;
+  box-shadow:0 0 0 2px rgba(14,165,233,.22);
+}
+.stand-ov.night .st-jp-bar.cur{
+  background:#102533;
+  border-color:#38bdf8;
+}
+.st-jp-bnum{
+  position:absolute;
+  top:3px;
+  left:7px;
+  font-size:11px;
+  font-weight:700;
+  color:#64748b;
+}
+.st-jp-chords{
+  position:absolute;
+  top:3px;
+  right:7px;
+  font-size:12px;
+  font-weight:700;
+  color:#0f766e;
+}
+.stand-ov.night .st-jp-chords{
+  color:#5eead4;
+}
+.st-jp-toks{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-end;
+  gap:4px 5px;
+}
+.st-jp-tok{
+  display:inline-flex;
+  flex-direction:column;
+  align-items:center;
+  min-width:22px;
+  padding:2px 3px;
+  border-radius:6px;
+}
+.st-jp-tok.beat-now{
+  background:#bae6fd;
+  outline:2px solid #0284c7;
+}
+.stand-ov.night .st-jp-tok.beat-now{
+  background:#075985;
+  outline-color:#38bdf8;
+}
+.st-jp-hi,.st-jp-lo{
+  height:10px;
+  font-size:10px;
+  line-height:5px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+}
+.st-jp-dig{
+  font-size:var(--st-jp-fs, 22px);
+  font-weight:800;
+  line-height:1.05;
+  font-family:"Georgia","Times New Roman",serif;
+}
+.st-jp-dig sup{
+  font-size:0.58em;
+}
+.st-jp-ul{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  width:100%;
+  align-items:center;
+  min-height:6px;
+}
+.st-jp-ul i{
+  display:block;
+  height:2px;
+  width:86%;
+  background:currentColor;
+}
+.st-jp-ly{
+  margin-top:5px;
+  font-size:var(--st-ly-fs, 17px);
+  font-weight:600;
+  color:#1e3a8a;
+  min-height:22px;
+  text-align:center;
+}
+.stand-ov.night .st-jp-ly{
+  color:#93c5fd;
+}
+
+/* 底部輕量頁碼與左右手動翻頁條 */
+.stand-foot{
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:6px 16px;
+  background:rgba(15,24,34,.92);
+  color:#d7eaf7;
+  border-top:1px solid #24394d;
+  font-size:12.5px;
+}
+.stand-ov.hud-min .stand-foot{
+  padding:4px 14px;
+  background:rgba(15,24,34,.75);
+}
+
+/* 細芒手機／平板支援 */
+@media (max-width:760px), (max-height:560px){
+  body.following .controls{ display:flex !important; }
+  body.following .controls > .flbar{ display:flex !important; }
+  .fl-grp{ border-right:0; padding-right:0; }
+  .fl-hint{ margin-left:0; }
+  .st-jp-line{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}

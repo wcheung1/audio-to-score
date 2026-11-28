@@ -1,0 +1,325 @@
+/* ==================== v27 AI 鋼琴陪練核心樣式 ==================== */
+#btnPractice.on{
+  background:#1fb58f;
+  border-color:#1fb58f;
+  color:#04241b;
+  font-weight:700;
+  box-shadow:0 0 0 2px rgba(31,181,143,.32);
+}
+
+body.practicing .sheet{
+  outline:3px solid rgba(31,181,143,.35);
+}
+
+.prbar{
+  display:none;
+  flex-basis:100%;
+  flex-direction:column;
+  gap:7px;
+  background:linear-gradient(180deg,#112624 0%,#0e1d1c 100%);
+  border:1px solid #1f5c50;
+  border-radius:10px;
+  padding:9px 12px;
+  color:#e6fff7;
+  font-size:13px;
+}
+body.practicing .prbar{
+  display:flex;
+}
+
+.pr-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 10px;
+  align-items:center;
+}
+.pr-row + .pr-row{
+  padding-top:6px;
+  border-top:1px solid rgba(127,240,207,.14);
+}
+.pr-grp{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  flex-wrap:wrap;
+  padding-right:10px;
+  border-right:1px solid rgba(127,240,207,.18);
+}
+.pr-grp:last-child{
+  border-right:0;
+  padding-right:0;
+}
+
+.prbar label{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  color:#c8efe4;
+  font-size:12.5px;
+  cursor:pointer;
+}
+.prbar select,
+.prbar input[type="number"]{
+  background:#0a1514;
+  border:1px solid #28675b;
+  border-radius:6px;
+  padding:3px 6px;
+  color:#f0fffb;
+  font-size:12.5px;
+}
+.prbar input[type="number"]{
+  width:54px;
+  text-align:center;
+}
+.prbar input[type="range"]{
+  width:92px;
+  accent-color:#1fb58f;
+}
+
+.pr-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 10px;
+  border-radius:7px;
+  border:1px solid #2a6e60;
+  background:#143531;
+  color:#e6fff7;
+  font-size:12.5px;
+  cursor:pointer;
+  white-space:nowrap;
+  user-select:none;
+  transition:background .12s,border-color .12s;
+}
+.pr-btn:hover{
+  background:#1a4741;
+  border-color:#3aa18c;
+}
+.pr-btn.primary{
+  background:#1fb58f;
+  border-color:#1fb58f;
+  color:#04241b;
+  font-weight:700;
+}
+.pr-btn.primary:hover{
+  background:#29c9a0;
+}
+.pr-btn.running{
+  background:#f59e0b;
+  border-color:#f59e0b;
+  color:#1f1300;
+  font-weight:700;
+}
+.pr-btn.on{
+  background:#2563eb;
+  border-color:#3b82f6;
+  color:#fff;
+  font-weight:600;
+}
+.pr-btn.warn{
+  background:#7c2d12;
+  border-color:#ea580c;
+  color:#ffedd5;
+  font-weight:600;
+}
+.pr-btn.warn:hover{
+  background:#9a3412;
+}
+.pr-btn.danger{
+  background:#451a1d;
+  border-color:#b91c1c;
+  color:#fee2e2;
+}
+.pr-btn:disabled{
+  opacity:.42;
+  pointer-events:none;
+}
+
+/* 狀態徽章與咪高峰電平條 */
+.pr-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:3px 8px;
+  border-radius:999px;
+  font-size:12px;
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.15);
+  color:#c8efe4;
+}
+.pr-badge.ok{
+  background:rgba(16,185,129,.18);
+  border-color:rgba(52,211,153,.55);
+  color:#a7f3d0;
+}
+.pr-badge.mic-on{
+  background:rgba(239,68,68,.22);
+  border-color:rgba(248,113,113,.65);
+  color:#fecaca;
+}
+.pr-mic-meter{
+  display:inline-block;
+  width:84px;
+  height:9px;
+  border-radius:5px;
+  background:#091413;
+  border:1px solid #275e53;
+  overflow:hidden;
+  vertical-align:middle;
+}
+.pr-mic-meter i{
+  display:block;
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#22c55e 0%,#facc15 70%,#ef4444 100%);
+  transition:width .05s linear;
+}
+.pr-mic-notes{
+  font-size:12px;
+  color:#7ff0cf;
+  font-variant-numeric:tabular-nums;
+  min-width:68px;
+}
+
+/* 實時回饋 HUD 條 */
+.pr-hud{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  align-items:center;
+  background:rgba(0,0,0,.28);
+  border:1px solid rgba(127,240,207,.18);
+  border-radius:8px;
+  padding:7px 10px;
+}
+.pr-target{
+  font-size:13.5px;
+  font-weight:700;
+  color:#fef08a;
+}
+.pr-target small{
+  font-weight:400;
+  color:#a7f3d0;
+  margin-left:4px;
+}
+.pr-fb{
+  font-size:13px;
+  font-weight:600;
+  padding:2px 8px;
+  border-radius:6px;
+  min-height:22px;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+.pr-fb.ok{ background:rgba(16,185,129,.22); color:#6ee7b7; }
+.pr-fb.err{ background:rgba(239,68,68,.26); color:#fca5a5; }
+.pr-fb.timing{ background:rgba(245,158,11,.24); color:#fde68a; }
+.pr-fb.info{ background:rgba(59,130,246,.22); color:#bfdbfe; }
+
+.pr-stats{
+  margin-left:auto;
+  display:inline-flex;
+  gap:10px;
+  font-size:12.5px;
+  color:#c8efe4;
+  font-variant-numeric:tabular-nums;
+  flex-wrap:wrap;
+}
+.pr-stats b{ color:#fff; }
+.pr-stats .st-ok b{ color:#6ee7b7; }
+.pr-stats .st-err b{ color:#fca5a5; }
+
+/* 薄弱小節膠囊 */
+.pr-weak-wrap{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  align-items:center;
+  font-size:12px;
+  color:#cbd5e1;
+}
+.pr-weak-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid rgba(248,113,113,.55);
+  background:rgba(239,68,68,.2);
+  color:#fecaca;
+  font-size:12px;
+  cursor:pointer;
+}
+.pr-weak-pill:hover{
+  background:rgba(239,68,68,.38);
+  color:#fff;
+}
+
+/* 倒數預備拍浮動大字 */
+.pr-countin{
+  position:fixed;
+  left:50%;
+  top:42%;
+  transform:translate(-50%,-50%);
+  z-index:95;
+  background:rgba(14,29,28,.88);
+  border:2px solid #1fb58f;
+  border-radius:18px;
+  padding:14px 34px;
+  font-size:52px;
+  font-weight:800;
+  color:#fde047;
+  box-shadow:0 12px 36px rgba(0,0,0,.45);
+  pointer-events:none;
+  text-align:center;
+  line-height:1.1;
+}
+.pr-countin small{
+  display:block;
+  font-size:14px;
+  font-weight:500;
+  color:#a7f3d0;
+  margin-top:4px;
+}
+
+/* 五線譜 SVG 實時標色（等待中 / 彈啱 / 彈錯 / 修正後 / 拍子偏差） */
+#paper svg .pr-wait,
+#paper svg .pr-wait path{
+  fill:#d97706 !important;
+  stroke:#d97706 !important;
+}
+#paper svg .pr-ok,
+#paper svg .pr-ok path{
+  fill:#10b981 !important;
+  stroke:#10b981 !important;
+}
+#paper svg .pr-err,
+#paper svg .pr-err path{
+  fill:#dc2626 !important;
+  stroke:#dc2626 !important;
+}
+#paper svg .pr-fixed,
+#paper svg .pr-fixed path{
+  fill:#ea580c !important;
+  stroke:#ea580c !important;
+}
+#paper svg .pr-timing,
+#paper svg .pr-timing path{
+  fill:#ca8a04 !important;
+  stroke:#ca8a04 !important;
+}
+#paper svg .pr-loop-dim{
+  opacity:.35;
+}
+body.pr-pick-ab #paper svg{
+  cursor:crosshair;
+}
+
+/* 細芒手機／平板支援：開咗陪練模式時確保控制列顯示 */
+@media (max-width:760px), (max-height:560px){
+  body.practicing .controls{ display:flex !important; }
+  body.practicing .controls > .prbar{ display:flex !important; }
+  .pr-grp{ border-right:0; padding-right:0; }
+  .pr-stats{ margin-left:0; }
+}

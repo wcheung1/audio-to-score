@@ -1,0 +1,457 @@
+/* ==================== v31 大師課精準對齊 & AI 演奏修音美化樣式 (css/masterclass.css) ==================== */
+#btnMasterclass{
+  background:linear-gradient(135deg,#2a1f14 0%,#3a2614 100%);
+  border-color:#d97706;
+  color:#fef3c7;
+  font-weight:600;
+}
+#btnMasterclass:hover{
+  background:linear-gradient(135deg,#3d2c1b 0%,#4d331b 100%);
+  border-color:#f59e0b;
+}
+#btnMasterclass.aligned{
+  background:linear-gradient(135deg,#b45309 0%,#d97706 100%);
+  border-color:#fbbf24;
+  color:#fffbeb;
+  box-shadow:0 0 0 2px rgba(245,158,11,.32);
+}
+#btnPolish{
+  background:linear-gradient(135deg,#1d1b38 0%,#2b1d45 100%);
+  border-color:#8b5cf6;
+  color:#ede9fe;
+  font-weight:600;
+}
+#btnPolish:hover{
+  background:linear-gradient(135deg,#27244d 0%,#3a265e 100%);
+  border-color:#a78bfa;
+}
+
+.mc-modal{
+  position:fixed;
+  inset:0;
+  z-index:88;
+  background:rgba(7,10,16,.74);
+  backdrop-filter:blur(5px);
+  display:grid;
+  place-items:center;
+  padding:14px;
+}
+.mc-modal[hidden]{
+  display:none !important;
+}
+
+.mc-card{
+  width:min(1040px, 96vw);
+  max-height:92vh;
+  overflow:auto;
+  background:#11151d;
+  color:#e8eef5;
+  border:1px solid #2b3546;
+  border-radius:16px;
+  box-shadow:0 24px 64px rgba(0,0,0,.58);
+  display:flex;
+  flex-direction:column;
+}
+
+.mc-head{
+  position:sticky;
+  top:0;
+  z-index:5;
+  background:linear-gradient(180deg,#1a1f2c 0%,#121722 100%);
+  border-bottom:1px solid #283244;
+  padding:14px 18px 12px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px 14px;
+}
+.mc-head-title{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:210px;
+}
+.mc-head-title h2{
+  margin:0;
+  font-size:18px;
+  font-weight:800;
+  color:#fef3c7;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.mc-head-sub{
+  font-size:12px;
+  color:#9aa8b8;
+}
+
+.mc-tabs{
+  display:inline-flex;
+  gap:4px;
+  background:#0a0e15;
+  border:1px solid #263143;
+  border-radius:10px;
+  padding:3px;
+}
+.mc-tab{
+  border:0;
+  background:transparent;
+  color:#9fb0c2;
+  padding:6px 12px;
+  border-radius:7px;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  transition:background .15s,color .15s;
+}
+.mc-tab:hover{
+  color:#fff;
+  background:rgba(255,255,255,.06);
+}
+.mc-tab.on{
+  background:linear-gradient(135deg,#d97706 0%,#f59e0b 100%);
+  color:#1a0f00;
+}
+.mc-tab.on.purple{
+  background:linear-gradient(135deg,#7c3aed 0%,#a855f7 100%);
+  color:#ffffff;
+}
+
+.mc-head-right{
+  margin-left:auto;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+}
+
+.mc-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  padding:7px 12px;
+  border-radius:8px;
+  border:1px solid #303d50;
+  background:#19212e;
+  color:#e8f0f8;
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:background .12s,border-color .12s;
+}
+.mc-btn:hover{
+  background:#232e40;
+  border-color:#4b607d;
+}
+.mc-btn.gold{
+  background:linear-gradient(135deg,#d97706 0%,#f59e0b 100%);
+  border-color:#fbbf24;
+  color:#1c1000;
+  font-weight:700;
+}
+.mc-btn.gold:hover{
+  filter:brightness(1.08);
+}
+.mc-btn.purple{
+  background:linear-gradient(135deg,#7c3aed 0%,#a855f7 100%);
+  border-color:#c084fc;
+  color:#ffffff;
+  font-weight:700;
+}
+.mc-btn.purple:hover{
+  filter:brightness(1.1);
+}
+.mc-btn.green{
+  background:#10b981;
+  border-color:#34d399;
+  color:#032217;
+  font-weight:700;
+}
+.mc-btn.rec{
+  background:#dc2626;
+  border-color:#f87171;
+  color:#ffffff;
+  font-weight:700;
+}
+.mc-btn.danger{
+  background:#3b151a;
+  border-color:#991b1b;
+  color:#fecaca;
+}
+.mc-btn.sm{
+  padding:4px 9px;
+  font-size:12px;
+}
+.mc-btn:disabled{
+  opacity:.42;
+  pointer-events:none;
+}
+
+.mc-body{
+  padding:16px 18px 18px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+.mc-pane[hidden]{
+  display:none !important;
+}
+
+/* 上載區 */
+.mc-drop{
+  border:2px dashed #6b5328;
+  border-radius:13px;
+  background:linear-gradient(180deg,rgba(245,158,11,.08) 0%,rgba(17,22,31,.65) 100%);
+  padding:20px 18px;
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .15s, background .15s;
+}
+.mc-drop.purple{
+  border-color:#5b3b8c;
+  background:linear-gradient(180deg,rgba(139,92,246,.08) 0%,rgba(17,22,31,.65) 100%);
+}
+.mc-drop:hover,.mc-drop.drag{
+  border-color:#fbbf24;
+  background:rgba(245,158,11,.15);
+}
+.mc-drop.purple:hover,.mc-drop.purple.drag{
+  border-color:#c084fc;
+  background:rgba(139,92,246,.16);
+}
+.mc-drop strong{
+  display:block;
+  font-size:15px;
+  color:#fff8e6;
+  margin-bottom:4px;
+}
+.mc-drop span{
+  display:block;
+  font-size:12.5px;
+  color:#a8b5c4;
+}
+
+.mc-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+}
+.mc-panel{
+  background:#151c27;
+  border:1px solid #263244;
+  border-radius:12px;
+  padding:12px 14px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.mc-panel h3{
+  margin:0;
+  font-size:14px;
+  font-weight:700;
+  color:#f1f5f9;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+
+.mc-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:3px 9px;
+  border-radius:999px;
+  font-size:12px;
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(148,163,184,.25);
+  color:#cbd5e1;
+}
+.mc-badge.ok{
+  background:rgba(16,185,129,.18);
+  border-color:rgba(52,211,153,.45);
+  color:#a7f3d0;
+}
+.mc-badge.gold{
+  background:rgba(245,158,11,.18);
+  border-color:rgba(251,191,36,.48);
+  color:#fde68a;
+}
+
+/* 進度條 */
+.mc-prog{
+  background:#111722;
+  border:1px solid #2a384c;
+  border-radius:10px;
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.mc-prog-track{
+  height:8px;
+  border-radius:999px;
+  background:#070a10;
+  overflow:hidden;
+}
+.mc-prog-fill{
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#f59e0b,#38bdf8,#a855f7);
+  transition:width .16s ease;
+}
+.mc-prog-text{
+  font-size:12.5px;
+  color:#cbd5e1;
+}
+
+/* 速度 / 力度對比曲線圖 */
+.mc-charts{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+.mc-chart-card{
+  background:#0d121b;
+  border:1px solid #243144;
+  border-radius:12px;
+  padding:11px 13px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.mc-chart-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:12.5px;
+  font-weight:700;
+  color:#e2e8f0;
+}
+.mc-chart-head small{
+  font-weight:400;
+  color:#94a3b8;
+  font-size:11.5px;
+}
+.mc-chart-card canvas{
+  width:100%;
+  height:185px;
+  display:block;
+  cursor:pointer;
+}
+
+.mc-insights{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.mc-insight-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:5px 10px;
+  border-radius:8px;
+  background:rgba(245,158,11,.12);
+  border:1px solid rgba(251,191,36,.32);
+  color:#fde68a;
+  font-size:12.5px;
+  cursor:pointer;
+}
+.mc-insight-pill:hover{
+  background:rgba(245,158,11,.24);
+}
+
+/* 修音滑桿控制組 */
+.mc-sliders{
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:12px;
+}
+.mc-slider-card{
+  background:#101620;
+  border:1px solid #273449;
+  border-radius:11px;
+  padding:12px 13px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.mc-slider-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.mc-slider-top b{
+  font-size:13.5px;
+  color:#f8fafc;
+}
+.mc-slider-top output{
+  font-size:14px;
+  font-weight:800;
+  color:#c084fc;
+  font-variant-numeric:tabular-nums;
+}
+.mc-slider-card input[type="range"]{
+  width:100%;
+  accent-color:#a855f7;
+  cursor:pointer;
+}
+.mc-slider-card small{
+  font-size:11.5px;
+  color:#94a3b8;
+  line-height:1.45;
+}
+
+.mc-panel select{
+  background:#0a0f17;
+  border:1px solid #2f3e54;
+  border-radius:7px;
+  color:#eef6ff;
+  padding:5px 8px;
+  font-size:13px;
+}
+
+.mc-stats-bar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px 18px;
+  padding:9px 12px;
+  border-radius:9px;
+  background:rgba(139,92,246,.1);
+  border:1px solid rgba(167,139,250,.28);
+  font-size:13px;
+  color:#e9d5ff;
+}
+.mc-stats-bar b{
+  color:#ffffff;
+}
+
+.mc-tip-box{
+  background:#121824;
+  border:1px solid #263347;
+  border-radius:11px;
+  padding:10px 14px;
+  font-size:12.5px;
+  color:#9db0c4;
+  line-height:1.55;
+}
+.mc-tip-box b{ color:#e8f4ff; }
+
+.mc-foot{
+  border-top:1px solid #243042;
+  padding:11px 18px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  background:#0e131b;
+  border-radius:0 0 16px 16px;
+}
+
+@media (max-width:840px){
+  .mc-charts{ grid-template-columns:1fr; }
+  .mc-sliders{ grid-template-columns:1fr; }
+}

@@ -1,0 +1,1635 @@
+/* ==================== v27 AI 鋼琴陪練核心 (js/practice.js) ====================
+   支援：
+   1. 逐音跟練 (Wait Mode) & 跟拍陪練 (Tempo Mode, 0.25x–1.25x + 預備拍)
+   2. 分手練習：合手 / 只練右手（左手自動播）/ 只練左手（右手自動播）
+   3. A-B 分段循環（輸入框或譜上直接點選）+ 自動遞增速 (+5%)
+   4. 三大輸入源：Web MIDI 電鋼琴 / 電腦鍵盤＋螢幕琴鍵 / 真鋼琴咪高峰收音 (FFT 多音偵測)
+   5. 實時五線譜錯音標紅・對音標綠・薄弱小節統計與「一鍵重練薄弱小節」
+   ================================================================================ */
+window.Practice = (() => {
+  const SPEED_OPTS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25];
+  const EPS = 1e-4;
+
+  const st = {
+    active: false,        // 陪練面板開啟中
+    running: false,       // 正在跟練中
+    mode: 'wait',         // 'wait' | 'tempo'
+    hand: 'both',         // 'both' | 'rh' | 'lh'
+    speed: 1.0,
+    countIn: true,        // 跟拍模式預備拍 1 小節
+    guideSound: false,    // 跟拍模式是否細聲保留引導音
+    loopOn: false,
+    loopA: 1,             // 1-indexed bar
+    loopB: 4,             // 1-indexed bar
+    pickABStep: 0,        // 0 = off, 1 = waiting A, 2 = waiting B
+    autoSpeed: false,     // 每次達標循環自動 +5%
+    autoReport: true,     // 完成一段／全曲後自動彈出五維評測報告
+    kbInput: true,        // 電腦鍵盤彈奏開關
+    midiSound: true,      // 外接 MIDI 是否同步觸發本機鋼琴音色
+    octTolerant: false,   // 八度寬容（真琴咪高峰收音建議開）
+    micOn: false,
+    micSens: 55,          // 15..95（越高越靈敏）
+
+    // 樂譜目標結構
+    steps: [],            // Wait mode steps: [{q, bar, targets:[{id,pitch,hand,q,e}], accomp:[{pitch,q,e,vel}]}]
+    tempoNotes: [],       // Tempo mode notes: [{id, pitch, hand, q, e, bar, status, dtMs}]
+    allAccomp: [],        // 伴奏手嘅全部音（Wait mode 喺每步間觸發用）
+    stepIdx: 0,           // Wait mode 目前步數
+    hitInStep: new Set(), // Wait mode 目前步已彈啱嘅 pitch
+    stepHadErr: false,    // Wait mode 目前步曾彈錯過
+    lastStepAdvanceAt: 0, // 防止前一步尾音誤判成下一步錯音
+    prevStepPitches: new Set(),
+    waitDisplayQ: null,   // Wait mode 畫面停留位置（拍）
+    accompTimers: [],     // Wait mode 中途伴奏排程
+
+    // 鍵盤與視覺標記
+    activeKeys: new Map(), // pitch -> {color, until}
+    heldKbCodes: new Set(),
+    heldMidi: new Set(),
+    noteMarks: new Map(),  // noteId -> 'wait'|'ok'|'err'|'fixed'|'timing'
+    svgByNoteId: new Map(),// noteId -> [svgElem,...]
+    svgByBar: new Map(),   // bar (0-indexed) -> [svgElem,...]
+    barErrors: new Map(),  // bar (0-indexed) -> error count (cumulative in session)
+    passHit: 0,
+    passTotal: 0,
+    passWrong: 0,
+    stats: { hit: 0, wrong: 0, miss: 0, streak: 0, maxStreak: 0, loops: 0 },
+    eventLog: [],          // 整節陪練詳細演奏紀錄
+    passEvents: [],        // 今次輪次（單段或全曲）演奏紀錄（供 v28 五維報告）
+    passStartAt: 0,
+    passSkips: 0,
+    lastPassSnapshot: null,
+
+    // 預備拍狀態
+    countingIn: false,
+    countInTimers: [],
+
+    // MIDI
+    midiAcc: null,
+    midiInputs: [],
+    midiBound: new WeakSet(),
+
+    // 真鋼琴咪高峰收音引擎
+    micStream: null,
+    micCtx: null,
+    micAnalyser: null,
+    micRaf: 0,
+    micFreqBuf: null,
+    micTimeBuf: null,
+    micPrevEnergy: new Float32Array(128),
+    micHoldFrames: new Uint8Array(128),
+    micCooldown: new Float64Array(128),
+    micDetected: [],
+    micRms: 0
+  };
+
+  let countInEl = null;
+  let uiBuilt = false;
+  let lastScoreSig = '';
+
+  const $p = id => document.getElementById(id);
+  const esc = s => String(s || '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
+  const noteName = p => (typeof Core !== 'undefined' && S.arr) ? Core.noteLabel(p, S.arr.key.fifths) : ('MIDI ' + p);
+
+  /* ==================== 1. 建立 UI ==================== */
+  function buildUI() {
+    if (uiBuilt) return;
+    const host = $p('practiceBar');
+    if (!host) return;
+    uiBuilt = true;
+
+    const spdOptions = SPEED_OPTS.map(v => `<option value="${v}" ${v === 1 ? 'selected' : ''}>${Math.round(v * 100)}%</option>`).join('');
+
+    host.innerHTML = `
+      <div class="pr-row">
+        <div class="pr-grp">
+          <button type="button" class="pr-btn primary" id="prStart" title="開始 / 暫停陪練（快捷鍵 Space）">▶ 開始陪練</button>
+          <button type="button" class="pr-btn" id="prRestart" title="由起點（或 A 小節）重頭練（快捷鍵 R）">↺ 重頭練</button>
+        </div>
+        <div class="pr-grp">
+          <label title="逐音跟練：彈啱晒目前嘅音先跳去下一粒；跟拍陪練：跟住節拍器同速度實時比對">模式
+            <select id="prMode">
+              <option value="wait">逐音跟練（Wait Mode）</option>
+              <option value="tempo">跟拍陪練（Tempo Mode）</option>
+            </select>
+          </label>
+          <label title="分手練：另一隻手會自動幫你伴奏">練邊隻手
+            <select id="prHand">
+              <option value="both">合手練習</option>
+              <option value="rh">只練右手（左手自動播）</option>
+              <option value="lh">只練左手（右手自動播）</option>
+            </select>
+          </label>
+          <label title="慢練速度（0.25x 至 1.25x）">速度
+            <select id="prSpeed">${spdOptions}</select>
+          </label>
+          <label id="prCountInWrap" title="跟拍開始前先打 1 小節預備拍"><input type="checkbox" id="prCountIn" checked> 預備拍</label>
+          <label id="prMetroWrap" title="跟拍陪練開啟節拍器"><input type="checkbox" id="prMetro" checked> 節拍器</label>
+          <label id="prGuideWrap" title="跟拍時細聲保留原譜引導音（唔開就靜音你練緊嗰隻手）"><input type="checkbox" id="prGuide"> 提示音</label>
+        </div>
+        <span style="flex:1"></span>
+        <button type="button" class="pr-btn danger" id="prClose" title="退出陪練模式">✕ 退出陪練</button>
+      </div>
+
+      <div class="pr-row">
+        <div class="pr-grp">
+          <label title="喺 A 至 B 小節之間不斷重複練"><input type="checkbox" id="prLoopOn"> 🔁 A-B 循環</label>
+          <label>由第 <input type="number" id="prLoopA" min="1" value="1"> 小節</label>
+          <label>至第 <input type="number" id="prLoopB" min="1" value="4"> 小節</label>
+          <button type="button" class="pr-btn" id="prPickAB" title="撳完之後直接喺下面五線譜撳兩個小節嚟設定 A 同 B">📍 譜上點選 A/B</button>
+          <label title="每次成功練完一段（準確率 ≥ 85%）自動加速 +5%，慢慢練到原速"><input type="checkbox" id="prAutoSpd"> 📈 自動遞增速 (+5%)</label>
+        </div>
+        <div class="pr-grp">
+          <button type="button" class="pr-btn warn" id="prWeakGo" title="自動揀出錯音最多嘅薄弱小節，設成 A-B 循環並即時重練" disabled>🔥 一鍵重練薄弱小節</button>
+          <button type="button" class="pr-btn" id="prReportBtn" title="查看五維度練琴評測報告、Top 5 薄弱小節同進步曲線">📊 練琴報告</button>
+          <button type="button" class="pr-btn" id="prPolishBtn" title="AI 一鍵修音：將啱啱練琴演奏自動修復錯音、微調節奏並加上音樂廳殘響匯出">✨ AI 修音</button>
+          <label title="完成一段或全曲後自動彈出五維練琴評測報告"><input type="checkbox" id="prAutoReport" checked> 自動報告</label>
+          <button type="button" class="pr-btn" id="prClearErr" title="清除目前對錯標記同薄弱小節統計">🧹 清除統計</button>
+        </div>
+      </div>
+
+      <div class="pr-row">
+        <div class="pr-grp">
+          <span class="pr-badge" id="prMidiStat" title="插上 USB MIDI 線 / 電鋼琴會自動偵測">🎹 MIDI：偵測中…</span>
+          <label title="外接 MIDI 鍵盤彈奏時，同步用瀏覽器三角琴發聲（如果電鋼琴本身有喇叭可熄咗佢）"><input type="checkbox" id="prMidiSnd" checked> MIDI 出聲</label>
+        </div>
+        <div class="pr-grp">
+          <label title="直接用電腦鍵盤（A S D F… 白鍵、W E T Y U 黑鍵）或撳下面螢幕琴鍵跟練"><input type="checkbox" id="prKbOn" checked> ⌨️ 電腦鍵盤</label>
+          <button type="button" class="pr-btn" id="prKbOctDn" title="電腦鍵盤降一個八度（快捷鍵 -）">−八度</button>
+          <button type="button" class="pr-btn" id="prKbOctUp" title="電腦鍵盤升一個八度（快捷鍵 =）">+八度</button>
+          <span class="pr-badge" id="prKbBase">A=C4</span>
+        </div>
+        <div class="pr-grp">
+          <button type="button" class="pr-btn" id="prMicBtn" title="開咪聽真鋼琴彈奏（建議盡量放近鋼琴，並保持環境安靜）">🎙 真琴收音：關</button>
+          <label title="向右拉越靈敏，環境有雜音就向左拉低啲">靈敏度 <input type="range" id="prMicSens" min="15" max="95" value="55"></label>
+          <span class="pr-mic-meter" title="咪高峰即時音量"><i id="prMicLvl"></i></span>
+          <span class="pr-mic-notes" id="prMicNotes">—</span>
+          <label title="真琴收音偶爾會將泛音高／低八度：開咗就只要音名啱都當命中"><input type="checkbox" id="prOctTol"> 八度寬容</label>
+        </div>
+      </div>
+
+      <div class="pr-hud">
+        <span class="pr-target" id="prTarget">準備好：撳「▶ 開始陪練」，或者直接喺五線譜撳想由邊粒音開始練。</span>
+        <span class="pr-fb info" id="prFb">支援電鋼琴 MIDI、電腦鍵盤、螢幕琴鍵及真琴收音</span>
+        <span class="pr-stats">
+          <span class="st-ok">命中 <b id="prStatHit">0</b></span>
+          <span class="st-err">錯音 <b id="prStatWrong">0</b></span>
+          <span>準確率 <b id="prStatAcc">—</b></span>
+          <span>連對 <b id="prStatStreak">0</b></span>
+          <span id="prStatLoopWrap" hidden>循環 <b id="prStatLoop">0</b></span>
+        </span>
+      </div>
+      <div class="pr-weak-wrap" id="prWeakList" hidden></div>
+    `;
+
+    // 綁定事件
+    $p('prStart').onclick = () => st.running ? stopRun(false) : startRun();
+    $p('prRestart').onclick = () => restartRun();
+    $p('prClose').onclick = () => close();
+
+    $p('prMode').onchange = e => {
+      const was = st.running;
+      if (was) stopRun(false);
+      st.mode = e.target.value;
+      syncModeUI();
+      rebuildTargets();
+      if (was) startRun();
+    };
+    $p('prHand').onchange = e => {
+      const was = st.running;
+      if (was) stopRun(false);
+      st.hand = e.target.value;
+      rebuildTargets();
+      if (was) startRun();
+    };
+    $p('prSpeed').onchange = e => setPracticeSpeed(+e.target.value);
+    $p('prCountIn').onchange = e => { st.countIn = e.target.checked; };
+    $p('prMetro').onchange = e => {
+      S.metronome = e.target.checked;
+      if ($p('metro')) $p('metro').checked = S.metronome;
+      if (st.running && st.mode === 'tempo') {
+        const q = curQ();
+        pause();
+        buildPart();
+        seekQ(q);
+        play();
+      }
+    };
+    $p('prGuide').onchange = e => {
+      st.guideSound = e.target.checked;
+      if (st.running && st.mode === 'tempo') {
+        applyPracticeMute();
+        const q = curQ();
+        pause();
+        buildPart();
+        seekQ(q);
+        play();
+      }
+    };
+
+    $p('prLoopOn').onchange = e => {
+      st.loopOn = e.target.checked;
+      clampLoopBars();
+      rebuildTargets();
+      paintScoreMarks();
+      updateStatsUI();
+    };
+    $p('prLoopA').onchange = () => {
+      st.loopA = Math.max(1, Math.round(+$p('prLoopA').value || 1));
+      if (st.loopB < st.loopA) st.loopB = st.loopA;
+      st.loopOn = true;
+      $p('prLoopOn').checked = true;
+      clampLoopBars();
+      rebuildTargets();
+      paintScoreMarks();
+    };
+    $p('prLoopB').onchange = () => {
+      st.loopB = Math.max(1, Math.round(+$p('prLoopB').value || 1));
+      if (st.loopB < st.loopA) st.loopA = st.loopB;
+      st.loopOn = true;
+      $p('prLoopOn').checked = true;
+      clampLoopBars();
+      rebuildTargets();
+      paintScoreMarks();
+    };
+    $p('prPickAB').onclick = () => {
+      if (st.pickABStep > 0) {
+        setPickAB(0);
+      } else {
+        setPickAB(1);
+        setFeedback('📍 請喺下面五線譜撳【起始小節 A】嘅任何一粒音或休止符', 'info');
+      }
+    };
+    $p('prAutoSpd').onchange = e => { st.autoSpeed = e.target.checked; };
+
+    $p('prWeakGo').onclick = () => practiceWeakest();
+    if ($p('prReportBtn')) $p('prReportBtn').onclick = () => { if (window.Assess) Assess.openReportFromPractice(); };
+    if ($p('prPolishBtn')) $p('prPolishBtn').onclick = () => { if (window.Masterclass) Masterclass.open('polish'); };
+    if ($p('prAutoReport')) $p('prAutoReport').onchange = e => { st.autoReport = e.target.checked; };
+    $p('prClearErr').onclick = () => {
+      st.barErrors.clear();
+      st.noteMarks.clear();
+      st.stats = { hit: 0, wrong: 0, miss: 0, streak: 0, maxStreak: 0, loops: 0 };
+      st.eventLog = [];
+      st.passEvents = [];
+      st.passSkips = 0;
+      st.lastPassSnapshot = null;
+      st.passEvents = [];
+      st.passSkips = 0;
+      st.lastPassSnapshot = null;
+      paintScoreMarks();
+      updateStatsUI();
+      renderWeakBars();
+      setFeedback('已清除錯音紀錄同譜面標記', 'info');
+    };
+
+    $p('prKbOn').onchange = e => { st.kbInput = e.target.checked; };
+    $p('prMidiSnd').onchange = e => { st.midiSound = e.target.checked; };
+    $p('prOctTol').onchange = e => { st.octTolerant = e.target.checked; };
+    $p('prKbOctDn').onclick = () => { KeyMap.shift(-12); updateKbBaseUI(); };
+    $p('prKbOctUp').onclick = () => { KeyMap.shift(12); updateKbBaseUI(); };
+
+    $p('prMicBtn').onclick = () => st.micOn ? stopMic() : startMic();
+    $p('prMicSens').oninput = e => { st.micSens = +e.target.value; };
+
+    syncModeUI();
+    updateKbBaseUI();
+  }
+
+  function syncModeUI() {
+    const isTempo = st.mode === 'tempo';
+    if ($p('prCountInWrap')) $p('prCountInWrap').hidden = !isTempo;
+    if ($p('prMetroWrap')) $p('prMetroWrap').hidden = !isTempo;
+    if ($p('prGuideWrap')) $p('prGuideWrap').hidden = !isTempo;
+  }
+
+  function updateKbBaseUI() {
+    if (!$p('prKbBase')) return;
+    const m = KeyMap.get().KeyA;
+    $p('prKbBase').textContent = 'A=' + (m != null ? noteName(m) : '—');
+  }
+
+  function setPickAB(step) {
+    st.pickABStep = step;
+    document.body.classList.toggle('pr-pick-ab', step > 0);
+    const btn = $p('prPickAB');
+    if (!btn) return;
+    btn.classList.toggle('on', step > 0);
+    btn.textContent = step === 1 ? '📍 揀緊 A 小節…' : step === 2 ? '📍 揀緊 B 小節…' : '📍 譜上點選 A/B';
+  }
+
+  function setPracticeSpeed(v) {
+    v = Math.max(0.25, Math.min(1.25, Math.round(v * 100) / 100));
+    st.speed = v;
+    S.speed = v;
+    if ($p('spd')) $p('spd').textContent = v + 'x';
+    const sel = $p('prSpeed');
+    if (sel) {
+      const sv = String(v);
+      if (![...sel.options].some(o => Math.abs(+o.value - v) < 0.001)) {
+        sel.add(new Option(Math.round(v * 100) + '%', sv));
+      }
+      const match = [...sel.options].find(o => Math.abs(+o.value - v) < 0.001);
+      if (match) sel.value = match.value;
+    }
+    if (S.arr && S.mode === 'score') {
+      try { Tone.Transport.bpm.value = S.arr.bpm * S.speed; } catch (e) {}
+    }
+  }
+
+  function clampLoopBars() {
+    const maxB = (S.arr && S.arr.totalBars) || 1;
+    st.loopA = Math.max(1, Math.min(maxB, st.loopA || 1));
+    st.loopB = Math.max(st.loopA, Math.min(maxB, st.loopB || maxB));
+    if ($p('prLoopA')) { $p('prLoopA').max = maxB; $p('prLoopA').value = st.loopA; }
+    if ($p('prLoopB')) { $p('prLoopB').max = maxB; $p('prLoopB').value = st.loopB; }
+  }
+
+  function setFeedback(text, kind) {
+    const el = $p('prFb');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'pr-fb ' + (kind || 'info');
+  }
+
+  function showCountInBanner(txt, sub) {
+    if (!countInEl) {
+      countInEl = document.createElement('div');
+      countInEl.className = 'pr-countin';
+      document.body.appendChild(countInEl);
+    }
+    countInEl.hidden = false;
+    countInEl.innerHTML = `${esc(txt)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  }
+  function hideCountInBanner() {
+    if (countInEl) countInEl.hidden = true;
+  }
+
+  /* ==================== 2. 掃描樂譜建立目標時間軸 & SVG 索引 ==================== */
+  function scoreSignature() {
+    if (!S.arr) return '';
+    return [S.title, S.arr.totalBars, S.arr.B, S.arr.rh.length, S.arr.lh.length, (S.arr.parts || []).length, S.level].join('|');
+  }
+
+  function getHandSourceLists() {
+    if (!S.arr) return { rh: [], lh: [], extra: [] };
+    const V = S.arr;
+    let rh = (V.rh || []).slice();
+    let lh = (V.lh || []).slice();
+    const parts = (V.parts || []).filter(p => !p.hidden && !p.drum);
+    // 如果份譜冇鋼琴左右手（例如得單行獨奏或人聲旋律），自動將第一條有音嘅旋律當右手練
+    if (!rh.length && !lh.length && parts.length) {
+      rh = (parts[0].notes || []).slice();
+    }
+    return { rh, lh, extra: parts };
+  }
+
+  function rangeBars() {
+    const maxB = (S.arr && S.arr.totalBars) || 1;
+    if (st.loopOn) return [Math.max(1, st.loopA), Math.min(maxB, st.loopB)];
+    return [1, maxB];
+  }
+
+  function rebuildTargets(keepPositionQ) {
+    st.steps = [];
+    st.tempoNotes = [];
+    st.allAccomp = [];
+    if (!S.arr) return;
+
+    clampLoopBars();
+    const B = S.arr.B || 4;
+    const [bA, bB] = rangeBars();
+    const qMin = (bA - 1) * B - EPS;
+    const qMax = bB * B - EPS;
+
+    const { rh, lh } = getHandSourceLists();
+    const wantRH = st.hand === 'both' || st.hand === 'rh';
+    const wantLH = st.hand === 'both' || st.hand === 'lh';
+
+    const targetRaw = [];
+    const accompRaw = [];
+
+    for (const n of rh) {
+      const q = n.s / 4, e = n.e / 4;
+      if (q < qMin || q >= qMax) continue;
+      const bar = Math.floor(q / B + EPS);
+      const item = { id: n.id, pitch: n.pitch, hand: 'RH', q, e, bar, vel: n.vel || 75, finger: n.finger || null };
+      if (wantRH) targetRaw.push(item); else accompRaw.push(item);
+    }
+    for (const n of lh) {
+      const q = n.s / 4, e = n.e / 4;
+      if (q < qMin || q >= qMax) continue;
+      const bar = Math.floor(q / B + EPS);
+      const item = { id: n.id, pitch: n.pitch, hand: 'LH', q, e, bar, vel: n.vel || 65, finger: n.finger || null };
+      if (wantLH) targetRaw.push(item); else accompRaw.push(item);
+    }
+
+    targetRaw.sort((a, b) => a.q - b.q || a.pitch - b.pitch);
+    accompRaw.sort((a, b) => a.q - b.q || a.pitch - b.pitch);
+    st.allAccomp = accompRaw;
+
+    // 1. 建立 Tempo Mode 音符清單
+    st.tempoNotes = targetRaw.map(n => ({ ...n, status: 'pending', dtMs: null }));
+
+    // 2. 建立 Wait Mode 步驟清單（同一拍點起音嘅目標音合併成一步和弦）
+    const byQ = new Map();
+    for (const n of targetRaw) {
+      const key = Math.round(n.q * 192);
+      if (!byQ.has(key)) byQ.set(key, { q: n.q, bar: n.bar, targets: [], accomp: [] });
+      byQ.get(key).targets.push(n);
+    }
+    const steps = [...byQ.values()].sort((a, b) => a.q - b.q);
+    for (const sp of steps) {
+      sp.accomp = accompRaw.filter(a => Math.abs(a.q - sp.q) < 0.02);
+    }
+    st.steps = steps;
+
+    if (keepPositionQ != null && st.steps.length) {
+      const idx = st.steps.findIndex(s => s.q >= keepPositionQ - 0.02);
+      st.stepIdx = idx >= 0 ? idx : 0;
+    } else {
+      st.stepIdx = 0;
+    }
+    st.hitInStep.clear();
+    st.stepHadErr = false;
+
+    if (!st.steps.length) {
+      setTargetPrompt(`第 ${bA}–${bB} 小節喺「${st.hand === 'lh' ? '左手' : st.hand === 'rh' ? '右手' : '呢段'}」搵唔到音符，請轉返另一隻手或者改範圍。`);
+    } else if (st.mode === 'wait') {
+      st.waitDisplayQ = st.steps[st.stepIdx].q;
+      updateWaitPrompt();
+    } else {
+      st.waitDisplayQ = null;
+      setTargetPrompt(`跟拍陪練就緒：第 ${bA}–${bB} 小節（共 ${st.tempoNotes.length} 粒音）· 撳「▶ 開始陪練」`);
+    }
+  }
+
+  function indexScoreSvg() {
+    st.svgByNoteId.clear();
+    st.svgByBar.clear();
+    const eg = S.visual && S.visual.engraver;
+    if (!eg || !S.abcMap) return;
+
+    for (const sg of eg.staffgroups) {
+      for (const v of sg.voices) {
+        for (const c of v.children) {
+          const ae = c.abcelem;
+          if (!ae || ae.startChar == null || !c.elemset || !c.elemset.length) continue;
+          const m = S.abcMap.find(x => ae.startChar < x.e && ae.endChar > x.s);
+          if (!m) continue;
+
+          if (!st.svgByBar.has(m.bar)) st.svgByBar.set(m.bar, []);
+          const bArr = st.svgByBar.get(m.bar);
+          for (const el of c.elemset) if (el && el.classList) bArr.push(el);
+
+          if (m.piece.rest || m.piece.tiedFrom) continue;
+          const notes = m.piece.notes || [];
+          for (const n of notes) {
+            if (n.id == null) continue;
+            if (!st.svgByNoteId.has(n.id)) st.svgByNoteId.set(n.id, []);
+            const arr = st.svgByNoteId.get(n.id);
+            for (const el of c.elemset) if (el && el.classList) arr.push(el);
+          }
+        }
+      }
+    }
+  }
+
+  function paintScoreMarks() {
+    if (!S.visual) return;
+    document.querySelectorAll('#paper .pr-wait,#paper .pr-ok,#paper .pr-err,#paper .pr-fixed,#paper .pr-timing,#paper .pr-loop-dim')
+      .forEach(el => el.classList.remove('pr-wait', 'pr-ok', 'pr-err', 'pr-fixed', 'pr-timing', 'pr-loop-dim'));
+
+    if (!st.active) return;
+
+    if (st.loopOn) {
+      const [bA, bB] = rangeBars();
+      for (const [bar, els] of st.svgByBar.entries()) {
+        if (bar + 1 < bA || bar + 1 > bB) {
+          for (const el of els) el.classList.add('pr-loop-dim');
+        }
+      }
+    }
+
+    for (const [id, kind] of st.noteMarks.entries()) {
+      const els = st.svgByNoteId.get(id);
+      if (!els) continue;
+      const cls = 'pr-' + kind;
+      for (const el of els) el.classList.add(cls);
+    }
+
+    if (st.mode === 'wait' && st.steps[st.stepIdx]) {
+      const cur = st.steps[st.stepIdx];
+      let firstEl = null;
+      for (const t of cur.targets) {
+        const els = st.svgByNoteId.get(t.id);
+        if (!els) continue;
+        const m = st.noteMarks.get(t.id);
+        const cls = (m === 'err') ? 'pr-err' : (st.hitInStep.has(t.pitch) ? 'pr-ok' : 'pr-wait');
+        for (const el of els) {
+          el.classList.remove('pr-wait', 'pr-ok', 'pr-err', 'pr-fixed');
+          el.classList.add(cls);
+          if (!firstEl) firstEl = el;
+        }
+      }
+      if (firstEl && st.running) scrollElemIntoView(firstEl);
+    }
+  }
+
+  function scrollElemIntoView(el) {
+    const wrap = $p('scoreWrap');
+    if (!wrap || !el || !el.getBoundingClientRect) return;
+    const r = el.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    if (r.height && (r.top < wr.top + 24 || r.bottom > wr.bottom - 24)) {
+      wrap.scrollBy({ top: r.top - wr.top - wr.height * 0.28, behavior: 'smooth' });
+    }
+  }
+
+  function setTargetPrompt(html) {
+    const el = $p('prTarget');
+    if (el) el.innerHTML = html;
+  }
+
+  function updateWaitPrompt() {
+    const cur = st.steps[st.stepIdx];
+    if (!cur) {
+      setTargetPrompt('🎉 已完成全部音符！');
+      return;
+    }
+    const need = cur.targets.map(t => {
+      const done = st.hitInStep.has(t.pitch);
+      const tag = (t.hand === 'RH' ? '右' : '左') + ' ' + noteName(t.pitch) + (t.finger ? `(${t.finger})` : '');
+      return done ? `<span style="color:#6ee7b7;text-decoration:line-through">${esc(tag)}</span>` : `<span>${esc(tag)}</span>`;
+    }).join(' ＋ ');
+    setTargetPrompt(`第 ${cur.bar + 1} 小節（${st.stepIdx + 1}/${st.steps.length}）等待：${need}`);
+  }
+
+  /* ==================== 3. 開始 / 暫停 / 重頭 / A-B 循環 ==================== */
+  function clearAccompTimers() {
+    for (const t of st.accompTimers) clearTimeout(t);
+    st.accompTimers = [];
+  }
+  function clearCountInTimers() {
+    for (const t of st.countInTimers) clearTimeout(t);
+    st.countInTimers = [];
+    st.countingIn = false;
+    hideCountInBanner();
+  }
+
+  function applyPracticeMute() {
+    S._prMute = new Set();
+    if (!st.active || st.mode !== 'tempo' || st.guideSound) return;
+    if (st.hand === 'both') { S._prMute.add('RH'); S._prMute.add('LH'); }
+    else if (st.hand === 'rh') { S._prMute.add('RH'); }
+    else if (st.hand === 'lh') { S._prMute.add('LH'); }
+  }
+
+  async function startRun() {
+    if (!S.arr) { alert('請先匯入樂譜、上載音頻或撳「示範」。'); return; }
+    AudioUnlock.kick();
+    await ensureSampler();
+    clearCountInTimers();
+    clearAccompTimers();
+
+    if (S.mode !== 'score') setMode('score', true);
+    if (!st.steps.length) rebuildTargets();
+    if (!st.steps.length) return;
+
+    st.running = true;
+    updateStartBtn();
+
+    if (st.mode === 'wait') {
+      if (S.playing) pause();
+      S._prMute = new Set();
+      if (st.stepIdx >= st.steps.length || st.stepIdx === 0) {
+        st.stepIdx = 0;
+        st.noteMarks.clear();
+        st.passHit = 0; st.passTotal = st.tempoNotes.length; st.passWrong = 0;
+      st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+        st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+      } else if (!st.passStartAt) {
+        st.passStartAt = performance.now();
+      }
+      enterWaitStep(st.stepIdx, true);
+      setFeedback('🎯 逐音跟練進行中：撳啱高亮嘅琴鍵就會自動跳去下一粒', 'info');
+    } else {
+      applyPracticeMute();
+      const [bA] = rangeBars();
+      const startQ = toPlayQ((bA - 1) * S.arr.B);
+      for (const tn of st.tempoNotes) {
+        tn.status = 'pending';
+        tn.dtMs = null;
+        st.noteMarks.delete(tn.id);
+      }
+      st.passHit = 0; st.passTotal = st.tempoNotes.length; st.passWrong = 0;
+      paintScoreMarks();
+
+      if ($p('prMetro') && $p('prMetro').checked && !S.metronome) {
+        S.metronome = true;
+        if ($p('metro')) $p('metro').checked = true;
+      }
+      S.speed = st.speed;
+      buildPart();
+      seekQ(startQ);
+      highlight(startQ);
+
+      if (st.countIn) {
+        runCountIn(() => {
+          if (!st.running || !st.active || st.mode !== 'tempo') return;
+          play();
+          setFeedback('🎵 跟拍陪練進行中：跟住節拍彈！', 'info');
+        });
+      } else {
+        await play();
+        setFeedback('🎵 跟拍陪練進行中：跟住節拍彈！', 'info');
+      }
+    }
+  }
+
+  function runCountIn(onDone) {
+    clearCountInTimers();
+    st.countingIn = true;
+    const B = S.arr.B || 4;
+    const beatMs = (60 / (S.arr.bpm * st.speed)) * 1000;
+    const click = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }, volume: -6 }).toDestination();
+
+    for (let i = 0; i < B; i++) {
+      const tid = setTimeout(() => {
+        if (!st.countingIn) return;
+        showCountInBanner(String(i + 1), `預備拍（${Math.round(st.speed * 100)}% 速度）`);
+        try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n'); } catch (e) {}
+      }, Math.round(i * beatMs));
+      st.countInTimers.push(tid);
+    }
+    const endTid = setTimeout(() => {
+      st.countingIn = false;
+      hideCountInBanner();
+      try { click.dispose(); } catch (e) {}
+      onDone();
+    }, Math.round(B * beatMs));
+    st.countInTimers.push(endTid);
+  }
+
+  function stopRun(silent) {
+    clearCountInTimers();
+    clearAccompTimers();
+    st.running = false;
+    if (S.playing) pause();
+    updateStartBtn();
+    if (!silent) setFeedback('已暫停陪練（按 Space 繼續）', 'info');
+  }
+
+  function restartRun() {
+    const was = st.running;
+    stopRun(true);
+    st.noteMarks.clear();
+    st.stepIdx = 0;
+    st.hitInStep.clear();
+    st.stepHadErr = false;
+    st.passHit = 0; st.passWrong = 0;
+    st.passEvents = []; st.passSkips = 0; st.passStartAt = 0;
+    rebuildTargets();
+    paintScoreMarks();
+    if (was || st.active) startRun();
+  }
+
+  function updateStartBtn() {
+    const b = $p('prStart');
+    if (!b) return;
+    b.classList.toggle('running', st.running);
+    b.classList.toggle('primary', !st.running);
+    b.textContent = st.running ? '❚❚ 暫停陪練' : '▶ 開始陪練';
+  }
+
+  function enterWaitStep(idx, playAccompNow) {
+    clearAccompTimers();
+    st.stepIdx = idx;
+    st.hitInStep.clear();
+    st.stepHadErr = false;
+    const cur = st.steps[idx];
+    if (!cur) return;
+
+    st.waitDisplayQ = cur.q;
+    highlight(toPlayQ(cur.q));
+    updateWaitPrompt();
+    paintScoreMarks();
+
+    if (cur.targets.length) {
+      const avgP = Math.round(cur.targets.reduce((a, t) => a + t.pitch, 0) / cur.targets.length);
+      try { kbFollow(cur.targets[0].hand, avgP); } catch (e) {}
+    }
+
+    if (playAccompNow && cur.accomp.length && sampler) {
+      const spq = 60 / (S.arr.bpm * st.speed);
+      for (const a of cur.accomp) {
+        try {
+          const dur = Math.max(0.12, Math.min(2.0, (a.e - a.q) * spq));
+          sampler.triggerAttackRelease(Tone.Frequency(a.pitch, 'midi').toNote(), dur, undefined, Math.min(0.85, (a.vel || 65) / 127));
+        } catch (e) {}
+      }
+    }
+  }
+
+  function scheduleBetweenAccomp(qFrom, qTo) {
+    if (!sampler || st.hand === 'both') return;
+    const spq = 60 / (S.arr.bpm * st.speed);
+    const mids = st.allAccomp.filter(a => a.q > qFrom + 0.02 && a.q < qTo - 0.02);
+    for (const a of mids) {
+      const delayMs = Math.max(10, Math.round((a.q - qFrom) * spq * 1000));
+      const tid = setTimeout(() => {
+        if (!st.running) return;
+        try {
+          const dur = Math.max(0.12, Math.min(1.8, (a.e - a.q) * spq));
+          sampler.triggerAttackRelease(Tone.Frequency(a.pitch, 'midi').toNote(), dur, undefined, Math.min(0.8, (a.vel || 62) / 127));
+        } catch (e) {}
+      }, delayMs);
+      st.accompTimers.push(tid);
+    }
+  }
+
+  function buildPassSnapshot(completed) {
+    const [bA, bB] = rangeBars();
+    const events = st.passEvents.length ? st.passEvents.slice() : st.eventLog.slice();
+    return {
+      source: 'practice',
+      completed: !!completed,
+      title: (S && S.title) || '未命名',
+      mode: st.mode,
+      hand: st.hand,
+      speed: st.speed,
+      loopOn: st.loopOn,
+      range: [bA, bB],
+      bpm: (S && S.arr && S.arr.bpm) || 100,
+      B: (S && S.arr && S.arr.B) || 4,
+      totalBars: (S && S.arr && S.arr.totalBars) || 1,
+      dyn: (S && S.arr && S.arr.dyn) ? S.arr.dyn.slice() : [],
+      skips: st.passSkips || 0,
+      targets: st.tempoNotes.map(n => ({
+        id: n.id, pitch: n.pitch, hand: n.hand, q: n.q, e: n.e, bar: n.bar, vel: n.vel || 75
+      })),
+      stats: { ...st.stats, passHit: st.passHit, passWrong: st.passWrong, passTotal: st.tempoNotes.length },
+      barErrors: Object.fromEntries(st.barErrors),
+      events,
+      ts: Date.now()
+    };
+  }
+
+  function finishPass() {
+    const acc = Math.round((st.passHit / Math.max(1, st.passHit + st.passWrong)) * 100);
+    st.stats.loops++;
+
+    let msg = `🎉 完成呢段！今次準確率 ${acc}%`;
+    if (st.loopOn && st.autoSpeed && acc >= 85 && st.speed < 1.25 - 1e-4) {
+      const nextSpd = Math.min(1.25, Math.round((st.speed + 0.05) * 100) / 100);
+      setPracticeSpeed(nextSpd);
+      msg += ` → 自動遞增速至 ${Math.round(nextSpd * 100)}%！`;
+    }
+    setFeedback(msg, 'ok');
+    updateStatsUI();
+    renderWeakBars();
+
+    const passSnap = buildPassSnapshot(true);
+    st.lastPassSnapshot = passSnap;
+    const shouldAutoReport = !!(window.Assess && st.autoReport && passSnap.events.length > 0);
+
+    if (st.loopOn) {
+      if (shouldAutoReport) {
+        stopRun(true);
+        Assess.onPracticePassDone(passSnap, { autoOpen: true, fromLoop: true });
+        return;
+      }
+      if (window.Assess && passSnap.events.length > 0) {
+        Assess.onPracticePassDone(passSnap, { autoOpen: false, fromLoop: true });
+      }
+      if (st.mode === 'wait') {
+        st.running = false;
+        const tid = setTimeout(() => {
+          if (!st.active) return;
+          st.running = true;
+          st.noteMarks.clear();
+          st.passHit = 0; st.passWrong = 0;
+          st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+          enterWaitStep(0, true);
+          updateStartBtn();
+        }, 700);
+        st.accompTimers.push(tid);
+      } else {
+        const [bA] = rangeBars();
+        const startQ = toPlayQ((bA - 1) * S.arr.B);
+        for (const tn of st.tempoNotes) { tn.status = 'pending'; tn.dtMs = null; st.noteMarks.delete(tn.id); }
+        st.passHit = 0; st.passWrong = 0;
+        st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+        paintScoreMarks();
+        seekQ(startQ);
+      }
+    } else {
+      stopRun(true);
+      setTargetPrompt(`🎉 練習完成！命中 ${st.stats.hit}、錯音 ${st.stats.wrong}、準確率 ${calcOverallAcc()}%`);
+      if (window.Assess && passSnap.events.length > 0) {
+        Assess.onPracticePassDone(passSnap, { autoOpen: st.autoReport, fromLoop: false });
+      }
+    }
+  }
+
+  /* ==================== 4. 實時音符判定引擎 ==================== */
+  function pitchMatches(played, target) {
+    if (played === target) return true;
+    if (st.octTolerant && (played % 12 === target % 12)) return true;
+    return false;
+  }
+
+  function recordBarError(bar) {
+    st.barErrors.set(bar, (st.barErrors.get(bar) || 0) + 1);
+    renderWeakBars();
+  }
+
+  function markKeyVisual(pitch, color, ms) {
+    st.activeKeys.set(pitch, { color, until: performance.now() + (ms || 420) });
+  }
+
+  function onInput(pitch, velocity, isDown, source) {
+    if (!st.active) return;
+    if (!isDown) {
+      st.activeKeys.delete(pitch);
+      return;
+    }
+
+    if (!st.running) {
+      if (st.mode === 'wait' && st.steps.length) {
+        startRun();
+      } else {
+        markKeyVisual(pitch, '#facc15', 350);
+        return;
+      }
+    }
+    if (st.countingIn) return;
+
+    const now = performance.now();
+    if (st.mode === 'wait') {
+      handleWaitInput(pitch, velocity, source, now);
+    } else {
+      handleTempoInput(pitch, velocity, source, now);
+    }
+    updateStatsUI();
+  }
+
+  function handleWaitInput(pitch, velocity, source, now) {
+    const cur = st.steps[st.stepIdx];
+    if (!cur) return;
+
+    const matchedTarget = cur.targets.find(t => !st.hitInStep.has(t.pitch) && pitchMatches(pitch, t.pitch));
+    if (matchedTarget) {
+      st.hitInStep.add(matchedTarget.pitch);
+      markKeyVisual(matchedTarget.pitch, '#10b981', 500);
+      if (pitch !== matchedTarget.pitch) markKeyVisual(pitch, '#10b981', 500);
+
+      st.stats.hit++;
+      st.passHit++;
+      st.stats.streak++;
+      if (st.stats.streak > st.stats.maxStreak) st.stats.maxStreak = st.stats.streak;
+      for (const t of cur.targets) {
+        if (t.pitch === matchedTarget.pitch) st.noteMarks.set(t.id, st.stepHadErr ? 'fixed' : 'ok');
+      }
+      const evOk = { t: now, mode: 'wait', bar: cur.bar, q: matchedTarget.q, hand: matchedTarget.hand, target: matchedTarget.pitch, targetId: matchedTarget.id, expectedVel: matchedTarget.vel, played: pitch, vel: velocity, ok: true, retry: st.stepHadErr, stepIdx: st.stepIdx, source };
+      st.eventLog.push(evOk); st.passEvents.push(evOk);
+
+      const allDone = cur.targets.every(t => st.hitInStep.has(t.pitch));
+      if (allDone) {
+        st.prevStepPitches = new Set(cur.targets.map(t => t.pitch));
+        st.lastStepAdvanceAt = now;
+        const nextIdx = st.stepIdx + 1;
+        if (nextIdx >= st.steps.length) {
+          paintScoreMarks();
+          finishPass();
+        } else {
+          setFeedback(`✓ 正確！（連對 ${st.stats.streak}）`, 'ok');
+          scheduleBetweenAccomp(cur.q, st.steps[nextIdx].q);
+          enterWaitStep(nextIdx, true);
+        }
+      } else {
+        const rem = cur.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join('、');
+        setFeedback(`✓ 啱咗 ${noteName(matchedTarget.pitch)}，仲爭：${rem}`, 'ok');
+        updateWaitPrompt();
+        paintScoreMarks();
+      }
+      return;
+    }
+
+    if (cur.targets.some(t => pitchMatches(pitch, t.pitch))) {
+      markKeyVisual(pitch, '#10b981', 300);
+      return;
+    }
+    if (now - st.lastStepAdvanceAt < 180 && [...st.prevStepPitches].some(p => pitchMatches(pitch, p))) {
+      return;
+    }
+
+    // 彈錯音
+    st.stepHadErr = true;
+    st.stats.wrong++;
+    st.passWrong++;
+    st.stats.streak = 0;
+    recordBarError(cur.bar);
+    markKeyVisual(pitch, '#ef4444', 650);
+
+    for (const t of cur.targets) {
+      if (!st.hitInStep.has(t.pitch)) st.noteMarks.set(t.id, 'err');
+    }
+    paintScoreMarks();
+
+    const wantStr = cur.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join(' + ');
+    setFeedback(`✕ 彈錯：你彈咗 ${noteName(pitch)}（目標：${wantStr}）`, 'err');
+    const evErr = { t: now, mode: 'wait', bar: cur.bar, q: cur.q, hand: cur.targets[0]?.hand || 'RH', target: cur.targets[0]?.pitch, targetId: cur.targets[0]?.id, expectedVel: cur.targets[0]?.vel || 75, played: pitch, vel: velocity, ok: false, extra: false, retry: true, stepIdx: st.stepIdx, source };
+    st.eventLog.push(evErr); st.passEvents.push(evErr);
+  }
+
+  function handleTempoInput(pitch, velocity, source, now) {
+    if (!S.arr) return;
+    const qNow = toScoreQ(curQ());
+    const spq = 60 / (S.arr.bpm * st.speed);
+    const winQ = Math.min(0.45 / spq, 1.0);
+
+    let best = null, bestAbs = Infinity;
+    for (const tn of st.tempoNotes) {
+      if (tn.status !== 'pending') continue;
+      if (!pitchMatches(pitch, tn.pitch)) continue;
+      const dq = qNow - tn.q;
+      if (Math.abs(dq) <= winQ && Math.abs(dq) < bestAbs) {
+        best = tn;
+        bestAbs = Math.abs(dq);
+      }
+    }
+
+    if (best) {
+      const dtSec = (qNow - best.q) * spq;
+      const dtMs = Math.round(dtSec * 1000);
+      best.dtMs = dtMs;
+      st.stats.hit++;
+      st.passHit++;
+      st.stats.streak++;
+      if (st.stats.streak > st.stats.maxStreak) st.stats.maxStreak = st.stats.streak;
+
+      if (Math.abs(dtMs) <= 135) {
+        best.status = 'ok';
+        st.noteMarks.set(best.id, 'ok');
+        markKeyVisual(best.pitch, '#10b981', 380);
+        setFeedback(`✓ 準拍！${noteName(best.pitch)}（連對 ${st.stats.streak}）`, 'ok');
+      } else if (dtMs < 0) {
+        best.status = 'early';
+        st.noteMarks.set(best.id, 'timing');
+        markKeyVisual(best.pitch, '#f59e0b', 420);
+        setFeedback(`⏱ 搶拍 ${Math.abs(dtMs)}ms（${noteName(best.pitch)} 早咗少少）`, 'timing');
+      } else {
+        best.status = 'late';
+        st.noteMarks.set(best.id, 'timing');
+        markKeyVisual(best.pitch, '#f59e0b', 420);
+        setFeedback(`⏱ 拖拍 +${dtMs}ms（${noteName(best.pitch)} 遲咗少少）`, 'timing');
+      }
+      const evTOk = { t: now, mode: 'tempo', bar: best.bar, q: best.q, hand: best.hand, target: best.pitch, targetId: best.id, expectedVel: best.vel, played: pitch, dtMs, vel: velocity, ok: true, source };
+      st.eventLog.push(evTOk); st.passEvents.push(evTOk);
+      paintScoreMarks();
+      return;
+    }
+
+    const curBar = Math.max(0, Math.min((S.arr.totalBars || 1) - 1, Math.floor(qNow / (S.arr.B || 4))));
+    st.stats.wrong++;
+    st.passWrong++;
+    st.stats.streak = 0;
+    recordBarError(curBar);
+    markKeyVisual(pitch, '#ef4444', 550);
+
+    const near = st.tempoNotes.find(tn => tn.status === 'pending' && Math.abs(tn.q - qNow) < 0.6);
+    if (near) st.noteMarks.set(near.id, 'err');
+    paintScoreMarks();
+
+    setFeedback(`✕ 彈錯：你彈咗 ${noteName(pitch)}${near ? `（附近目標：${noteName(near.pitch)}）` : ''}`, 'err');
+    const evTErr = { t: now, mode: 'tempo', bar: curBar, q: near ? near.q : qNow, hand: near ? near.hand : (pitch >= 60 ? 'RH' : 'LH'), target: near ? near.pitch : null, targetId: near ? near.id : null, expectedVel: near ? near.vel : 75, played: pitch, dtMs: null, vel: velocity, ok: false, extra: !near, source };
+    st.eventLog.push(evTErr); st.passEvents.push(evTErr);
+  }
+
+  /* ==================== 5. 每幀更新（Tempo 漏音偵測 + A-B 循環 + 提示） ==================== */
+  function tick(qPlay) {
+    if (!st.active || !S.arr) return;
+
+    const now = performance.now();
+    for (const [p, o] of st.activeKeys.entries()) {
+      if (o.until && now > o.until) st.activeKeys.delete(p);
+    }
+
+    if (!st.running || st.mode !== 'tempo' || st.countingIn) return;
+
+    const qScore = toScoreQ(qPlay);
+    const spq = 60 / (S.arr.bpm * st.speed);
+    const missAfterQ = Math.min(0.45 / spq, 1.0);
+    let dirty = false;
+
+    for (const tn of st.tempoNotes) {
+      if (tn.status === 'pending' && qScore - tn.q > missAfterQ) {
+        tn.status = 'miss';
+        st.stats.miss++;
+        st.stats.wrong++;
+        st.passWrong++;
+        st.stats.streak = 0;
+        st.noteMarks.set(tn.id, 'err');
+        recordBarError(tn.bar);
+        const evMiss = { t: now, mode: 'tempo', bar: tn.bar, q: tn.q, hand: tn.hand, target: tn.pitch, targetId: tn.id, expectedVel: tn.vel, played: null, ok: false, miss: true };
+        st.eventLog.push(evMiss); st.passEvents.push(evMiss);
+        dirty = true;
+      }
+    }
+
+    const nextUp = st.tempoNotes.find(tn => tn.status === 'pending' && tn.q >= qScore - 0.15);
+    if (nextUp) {
+      setTargetPrompt(`第 ${nextUp.bar + 1} 小節・下個音：${nextUp.hand === 'RH' ? '右' : '左'} ${noteName(nextUp.pitch)}${nextUp.finger ? `(${nextUp.finger})` : ''}`);
+    }
+
+    if (dirty) {
+      paintScoreMarks();
+      updateStatsUI();
+    }
+
+    const [, bB] = rangeBars();
+    const endQ = bB * S.arr.B;
+    const cutoff = st.loopOn ? (endQ - 0.03) : (endQ + 0.25);
+    if (qScore >= cutoff) {
+      finishPass();
+    }
+  }
+
+  function displayQ() {
+    if (!st.active) return null;
+    if (st.mode === 'wait' && st.waitDisplayQ != null) return toPlayQ(st.waitDisplayQ);
+    return null;
+  }
+
+  function keyHighlights() {
+    if (!st.active) return null;
+    const map = new Map();
+
+    if (st.mode === 'wait' && st.steps[st.stepIdx]) {
+      for (const t of st.steps[st.stepIdx].targets) {
+        if (st.hitInStep.has(t.pitch)) {
+          map.set(t.pitch, '#10b981');
+        } else {
+          map.set(t.pitch, t.hand === 'RH' ? '#22d3ee' : '#818cf8');
+        }
+      }
+    } else if (st.mode === 'tempo' && st.running && S.arr) {
+      const qNow = toScoreQ(curQ());
+      for (const tn of st.tempoNotes) {
+        if (tn.status === 'pending' && tn.q >= qNow - 0.15 && tn.q <= qNow + 0.5) {
+          map.set(tn.pitch, tn.hand === 'RH' ? '#22d3ee' : '#818cf8');
+        }
+      }
+    }
+
+    for (const [p, o] of st.activeKeys.entries()) {
+      map.set(p, o.color);
+    }
+    return map;
+  }
+
+  /* ==================== 6. 薄弱小節統計與一鍵重練 ==================== */
+  function calcOverallAcc() {
+    const denom = st.stats.hit + st.stats.wrong;
+    return denom ? Math.round((st.stats.hit / denom) * 100) : 100;
+  }
+
+  function updateStatsUI() {
+    if ($p('prStatHit')) $p('prStatHit').textContent = st.stats.hit;
+    if ($p('prStatWrong')) $p('prStatWrong').textContent = st.stats.wrong;
+    if ($p('prStatAcc')) $p('prStatAcc').textContent = (st.stats.hit + st.stats.wrong) ? (calcOverallAcc() + '%') : '—';
+    if ($p('prStatStreak')) $p('prStatStreak').textContent = st.stats.streak;
+    if ($p('prStatLoopWrap')) {
+      $p('prStatLoopWrap').hidden = !st.loopOn;
+      if ($p('prStatLoop')) $p('prStatLoop').textContent = st.stats.loops;
+    }
+  }
+
+  function renderWeakBars() {
+    const wrap = $p('prWeakList');
+    const btn = $p('prWeakGo');
+    if (!wrap || !btn) return;
+    const entries = [...st.barErrors.entries()].filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+    btn.disabled = !entries.length;
+    if (!entries.length) {
+      wrap.hidden = true;
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.hidden = false;
+    const top = entries.slice(0, 8);
+    wrap.innerHTML = `<span>🔥 薄弱小節（撳一下即刻重點循環重練）：</span>` +
+      top.map(([b, c]) => `<button type="button" class="pr-weak-pill" data-bar="${b + 1}">第 ${b + 1} 小節（${c} 錯）</button>`).join('');
+    wrap.querySelectorAll('.pr-weak-pill').forEach(el => {
+      el.onclick = () => focusWeakRange(+el.dataset.bar, +el.dataset.bar);
+    });
+  }
+
+  function focusWeakRange(barA, barB, opts) {
+    if (!S.arr) return;
+    if (!st.active) open();
+    const o = opts || {};
+    if (o.mode && (o.mode === 'wait' || o.mode === 'tempo')) {
+      st.mode = o.mode;
+      if ($p('prMode')) $p('prMode').value = o.mode;
+      syncModeUI();
+    }
+    if (o.hand && (o.hand === 'both' || o.hand === 'rh' || o.hand === 'lh')) {
+      st.hand = o.hand;
+      if ($p('prHand')) $p('prHand').value = o.hand;
+    }
+    if (typeof o.speed === 'number' && isFinite(o.speed)) {
+      setPracticeSpeed(o.speed);
+    }
+    const maxB = (S.arr && S.arr.totalBars) || 1;
+    st.loopA = Math.max(1, Math.min(maxB, barA));
+    st.loopB = Math.max(st.loopA, Math.min(maxB, barB));
+    st.loopOn = true;
+    if ($p('prLoopOn')) $p('prLoopOn').checked = true;
+    clampLoopBars();
+    st.noteMarks.clear();
+    st.passEvents = [];
+    st.passSkips = 0;
+    rebuildTargets();
+    paintScoreMarks();
+    if (o.autoStart !== false) startRun();
+    const handTxt = st.hand === 'rh' ? ' · 只練右手' : st.hand === 'lh' ? ' · 只練左手' : '';
+    const spdTxt = st.speed !== 1 ? ` · ${Math.round(st.speed * 100)}% 速度` : '';
+    setFeedback(`🔥 集中重練薄弱段：第 ${st.loopA}${st.loopB > st.loopA ? '–' + st.loopB : ''} 小節${handTxt}${spdTxt}（循環已開啟）`, 'info');
+  }
+
+  function practiceWeakest() {
+    const entries = [...st.barErrors.entries()].filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+    if (!entries.length) {
+      setFeedback('目前未有錯音小節，表現好穩！', 'ok');
+      return;
+    }
+    const worstBar = entries[0][0] + 1;
+    const maxB = (S.arr && S.arr.totalBars) || 1;
+    let a = worstBar, b = worstBar;
+    if (a > 1 && (st.barErrors.get(a - 2) || 0) > 0) a--;
+    if (b < maxB && (st.barErrors.get(b) || 0) > 0) b++;
+    if (b < maxB && b - a < 2 && (st.barErrors.get(b) || 0) > 0) b++;
+    focusWeakRange(a, b);
+  }
+
+  /* ==================== 7. 譜上點選（設定 A-B 或跳到任意音開始練） ==================== */
+  function onScoreClick(el, ev) {
+    if (!st.active || !S.arr || !S.abcMap) return false;
+    const sc = el && el.startChar;
+    if (sc == null) return false;
+    const m = S.abcMap.find(x => sc < x.e && el.endChar > x.s);
+    if (!m) return false;
+    const bar1 = m.bar + 1;
+
+    if (st.pickABStep === 1) {
+      st.loopA = bar1;
+      if (st.loopB < bar1) st.loopB = bar1;
+      clampLoopBars();
+      setPickAB(2);
+      setFeedback(`📍 已揀起點 A = 第 ${bar1} 小節，而家請撳【結束小節 B】`, 'info');
+      return true;
+    }
+    if (st.pickABStep === 2) {
+      if (bar1 < st.loopA) { st.loopB = st.loopA; st.loopA = bar1; }
+      else { st.loopB = bar1; }
+      st.loopOn = true;
+      if ($p('prLoopOn')) $p('prLoopOn').checked = true;
+      clampLoopBars();
+      setPickAB(0);
+      rebuildTargets();
+      paintScoreMarks();
+      setFeedback(`🔁 已設定循環：第 ${st.loopA}–${st.loopB} 小節，撳「▶ 開始陪練」就開始！`, 'ok');
+      return true;
+    }
+
+    const clickQ = (m.bar * S.arr.barSteps + m.piece.pos) / 4;
+    if (st.running && st.passEvents.length > 0) st.passSkips++;
+    if (st.mode === 'wait') {
+      if (st.loopOn && (bar1 < st.loopA || bar1 > st.loopB)) {
+        st.loopOn = false;
+        if ($p('prLoopOn')) $p('prLoopOn').checked = false;
+        rebuildTargets(clickQ);
+      } else {
+        const idx = st.steps.findIndex(s => s.q >= clickQ - 0.02);
+        if (idx >= 0) st.stepIdx = idx;
+      }
+      enterWaitStep(st.stepIdx, st.running);
+      setFeedback(`已跳到第 ${bar1} 小節開始逐音跟練`, 'info');
+      return true;
+    } else {
+      const pq = toPlayQ(clickQ);
+      seekQ(pq);
+      highlight(pq);
+      for (const tn of st.tempoNotes) {
+        if (tn.q >= clickQ - 0.02) { tn.status = 'pending'; st.noteMarks.delete(tn.id); }
+      }
+      paintScoreMarks();
+      setFeedback(`已跳到第 ${bar1} 小節`, 'info');
+      return true;
+    }
+  }
+
+  /* ==================== 8. Web MIDI API 輸入 ==================== */
+  function initMIDI() {
+    const badge = $p('prMidiStat');
+    if (!navigator.requestMIDIAccess) {
+      if (badge) { badge.textContent = '🎹 MIDI：此瀏覽器唔支援（可用鍵盤 / 螢幕琴鍵 / 咪）'; badge.className = 'pr-badge'; }
+      return;
+    }
+    if (st.midiAcc) { refreshMidiInputs(); return; }
+    navigator.requestMIDIAccess().then(acc => {
+      st.midiAcc = acc;
+      acc.addEventListener('statechange', refreshMidiInputs);
+      refreshMidiInputs();
+    }).catch(() => {
+      if (badge) { badge.textContent = '🎹 MIDI：未授權（可用電腦鍵盤 / 螢幕琴鍵）'; badge.className = 'pr-badge'; }
+    });
+  }
+
+  function refreshMidiInputs() {
+    if (!st.midiAcc) return;
+    const names = [];
+    st.midiAcc.inputs.forEach(inp => {
+      names.push(inp.name || 'MIDI 裝置');
+      if (!st.midiBound.has(inp)) {
+        st.midiBound.add(inp);
+        inp.addEventListener('midimessage', handleMidiMessage);
+      }
+    });
+    st.midiInputs = names;
+    const badge = $p('prMidiStat');
+    if (!badge) return;
+    if (names.length) {
+      badge.textContent = '🎹 已連接：' + names[0] + (names.length > 1 ? ` 等 ${names.length} 部` : '');
+      badge.className = 'pr-badge ok';
+    } else {
+      badge.textContent = '🎹 MIDI：未接駁（可用電腦鍵盤 / 螢幕琴鍵）';
+      badge.className = 'pr-badge';
+    }
+  }
+
+  function handleMidiMessage(ev) {
+    if (!st.active) return;
+    const d = ev.data;
+    if (!d || d.length < 2) return;
+    const status = d[0] & 0xf0;
+    const pitch = d[1];
+    const vel = d.length > 2 ? d[2] : 0;
+
+    if (status === 0x90 && vel > 0) {
+      st.heldMidi.add(pitch);
+      if (st.midiSound) {
+        ensureSampler().then(() => {
+          if (sampler) try { sampler.triggerAttack(Tone.Frequency(pitch, 'midi').toNote(), Tone.immediate(), Math.max(0.2, vel / 127)); } catch (e) {}
+        });
+      }
+      onInput(pitch, vel / 127, true, 'midi');
+    } else if (status === 0x80 || (status === 0x90 && vel === 0)) {
+      st.heldMidi.delete(pitch);
+      if (st.midiSound && sampler) {
+        try { sampler.triggerRelease(Tone.Frequency(pitch, 'midi').toNote(), Tone.immediate()); } catch (e) {}
+      }
+      onInput(pitch, 0, false, 'midi');
+    }
+  }
+
+  /* ==================== 9. 電腦鍵盤輸入 ==================== */
+  function onKey(e, isDown) {
+    if (!st.active) return false;
+    if (document.querySelector('.modal:not([hidden])') || (typeof PlayMode !== 'undefined' && PlayMode.open)) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+
+    if (isDown) {
+      if (e.code === 'Escape') {
+        if (st.pickABStep > 0) { setPickAB(0); setFeedback('已取消點選 A/B', 'info'); return true; }
+        close();
+        return true;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        st.running ? stopRun(false) : startRun();
+        return true;
+      }
+      if (e.code === 'KeyR' && !st.kbInput) {
+        e.preventDefault();
+        restartRun();
+        return true;
+      }
+      if (st.kbInput && (e.code === 'Minus' || e.code === 'Equal')) {
+        e.preventDefault();
+        KeyMap.shift(e.code === 'Minus' ? -12 : 12);
+        updateKbBaseUI();
+        return true;
+      }
+      if (!st.kbInput) return false;
+
+      const m = KeyMap.get()[e.code];
+      if (m == null) return false;
+      e.preventDefault();
+      if (e.repeat || st.heldKbCodes.has(e.code)) return true;
+      st.heldKbCodes.add(e.code);
+      AudioUnlock.kick();
+      Live.ready().then(() => {
+        if (st.heldKbCodes.has(e.code)) Live.on(m, 0.8);
+      });
+      onInput(m, 0.8, true, 'kb');
+      return true;
+    } else {
+      if (!st.heldKbCodes.has(e.code)) return false;
+      st.heldKbCodes.delete(e.code);
+      const m = KeyMap.get()[e.code];
+      if (m != null) {
+        Live.off(m);
+        onInput(m, 0, false, 'kb');
+      }
+      return true;
+    }
+  }
+
+  window.addEventListener('keyup', e => {
+    if (st.active) onKey(e, false);
+  });
+
+  /* ==================== 10. 真鋼琴咪高峰多音收音（Web Audio FFT + 12 音高能量峰值） ==================== */
+  async function startMic() {
+    const btn = $p('prMicBtn');
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert('此瀏覽器唔支援咪高峰收音（請確認透過 1_Open_Web.bat 本機網址開啟）。');
+        return;
+      }
+      if (btn) btn.textContent = '🎙 開咪中…';
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 8192;
+      analyser.smoothingTimeConstant = 0.25;
+      src.connect(analyser);
+
+      st.micStream = stream;
+      st.micCtx = ctx;
+      st.micAnalyser = analyser;
+      st.micFreqBuf = new Float32Array(analyser.frequencyBinCount);
+      st.micTimeBuf = new Float32Array(analyser.fftSize);
+      st.micPrevEnergy.fill(0);
+      st.micHoldFrames.fill(0);
+      st.micCooldown.fill(0);
+      st.micOn = true;
+
+      if (btn) { btn.textContent = '🎙 真琴收音：開'; btn.classList.add('on'); }
+      if ($p('prOctTol') && !st.octTolerant) {
+        st.octTolerant = true;
+        $p('prOctTol').checked = true;
+      }
+      setFeedback('🎙 真鋼琴收音已開啟：請對住鋼琴彈一粒音測試電平條同靈敏度', 'info');
+      micLoop();
+    } catch (err) {
+      console.error(err);
+      stopMic();
+      alert('開唔到咪高峰：' + (err.message || err));
+    }
+  }
+
+  function stopMic() {
+    st.micOn = false;
+    if (st.micRaf) { cancelAnimationFrame(st.micRaf); st.micRaf = 0; }
+    if (st.micStream) {
+      try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      st.micStream = null;
+    }
+    if (st.micCtx) {
+      try { st.micCtx.close(); } catch (e) {}
+      st.micCtx = null;
+    }
+    st.micAnalyser = null;
+    if ($p('prMicBtn')) { $p('prMicBtn').textContent = '🎙 真琴收音：關'; $p('prMicBtn').classList.remove('on'); }
+    if ($p('prMicLvl')) $p('prMicLvl').style.width = '0%';
+    if ($p('prMicNotes')) $p('prMicNotes').textContent = '—';
+  }
+
+  function micLoop() {
+    if (!st.micOn || !st.micAnalyser || !st.micCtx) return;
+    st.micRaf = requestAnimationFrame(micLoop);
+
+    const an = st.micAnalyser;
+    const sr = st.micCtx.sampleRate;
+    const binHz = sr / an.fftSize;
+    an.getFloatTimeDomainData(st.micTimeBuf);
+    an.getFloatFrequencyData(st.micFreqBuf);
+
+    let sumSq = 0;
+    const tb = st.micTimeBuf;
+    for (let i = 0; i < tb.length; i += 4) sumSq += tb[i] * tb[i];
+    const rms = Math.sqrt(sumSq / (tb.length / 4));
+    st.micRms = rms;
+    const lvlPct = Math.min(100, Math.round(Math.pow(rms * 14, 0.65) * 100));
+    if ($p('prMicLvl')) $p('prMicLvl').style.width = lvlPct + '%';
+
+    const dbFloor = -34 - (st.micSens * 0.44);
+    const minRms = 0.002 + (100 - st.micSens) * 0.00018;
+    if (rms < minRms) {
+      st.micHoldFrames.fill(0);
+      st.micPrevEnergy.fill(0);
+      if ($p('prMicNotes')) $p('prMicNotes').textContent = '（靜音）';
+      return;
+    }
+
+    const fb = st.micFreqBuf;
+    const maxBin = fb.length - 2;
+    const binEnergy = f => {
+      const idx = Math.round(f / binHz);
+      if (idx < 2 || idx >= maxBin) return 0;
+      const db = Math.max(fb[idx - 1], fb[idx], fb[idx + 1]);
+      if (db < dbFloor) return 0;
+      return Math.pow(10, (db - dbFloor) / 20);
+    };
+
+    const noteE = new Float32Array(128);
+    let maxE = 0;
+    for (let m = 36; m <= 96; m++) {
+      const f0 = 440 * Math.pow(2, (m - 69) / 12);
+      const e1 = binEnergy(f0);
+      if (e1 <= 0) continue;
+      const e2 = binEnergy(f0 * 2);
+      const e3 = binEnergy(f0 * 3);
+      const score = e1 * 1.0 + Math.min(e1, e2) * 0.45 + Math.min(e1, e3) * 0.2;
+      noteE[m] = score;
+      if (score > maxE) maxE = score;
+    }
+
+    if (maxE < 1.2) {
+      st.micHoldFrames.fill(0);
+      return;
+    }
+
+    const cands = [];
+    for (let m = 36; m <= 96; m++) {
+      const e = noteE[m];
+      if (e < maxE * 0.28 || e < 1.3) continue;
+      if (e < noteE[m - 1] * 1.05 || e < noteE[m + 1] * 1.05) continue;
+      if (m >= 48 && noteE[m - 12] > e * 0.72) continue;
+      if (m >= 55 && noteE[m - 19] > e * 0.85) continue;
+      cands.push({ m, e });
+    }
+    cands.sort((a, b) => b.e - a.e);
+    const top = cands.slice(0, 4);
+
+    const now = performance.now();
+    const activeSet = new Set(top.map(x => x.m));
+    const shown = [];
+    for (let m = 36; m <= 96; m++) {
+      if (activeSet.has(m)) {
+        st.micHoldFrames[m] = Math.min(10, st.micHoldFrames[m] + 1);
+        shown.push(noteName(m));
+        const rise = noteE[m] > st.micPrevEnergy[m] * 1.25 || st.micHoldFrames[m] === 2;
+        if (st.micHoldFrames[m] >= 2 && rise && now > st.micCooldown[m]) {
+          st.micCooldown[m] = now + 240;
+          onInput(m, Math.min(1, rms * 10), true, 'mic');
+        }
+      } else {
+        st.micHoldFrames[m] = 0;
+      }
+      st.micPrevEnergy[m] = st.micPrevEnergy[m] * 0.6 + noteE[m] * 0.4;
+    }
+
+    if ($p('prMicNotes')) {
+      $p('prMicNotes').textContent = shown.length ? shown.slice(0, 3).join(' ') : '—';
+    }
+  }
+
+  /* ==================== 11. 開關陪練模式 & 生命週期 ==================== */
+  function open() {
+    if (!S.arr) {
+      alert('請先匯入樂譜、上載音頻，或者撳頂部「示範」開一首歌再試陪練！');
+      return;
+    }
+    buildUI();
+    if (S.editing && typeof Ed !== 'undefined') Ed.stop();
+    if (S.playing) pause();
+
+    st.active = true;
+    document.body.classList.add('practicing');
+    const bar = $p('practiceBar');
+    if (bar) bar.hidden = false;
+    if ($p('btnPractice')) $p('btnPractice').classList.add('on');
+
+    if (document.body.classList.contains('roll-off') && typeof setRoll === 'function') {
+      setRoll('on');
+    }
+
+    st.speed = Math.max(0.25, Math.min(1.25, S.speed || 1));
+    setPracticeSpeed(st.speed);
+
+    const maxB = S.arr.totalBars || 1;
+    if (lastScoreSig !== scoreSignature()) {
+      lastScoreSig = scoreSignature();
+      st.loopA = 1;
+      st.loopB = Math.min(4, maxB);
+      st.loopOn = false;
+      if ($p('prLoopOn')) $p('prLoopOn').checked = false;
+      st.barErrors.clear();
+      st.noteMarks.clear();
+      st.stats = { hit: 0, wrong: 0, miss: 0, streak: 0, maxStreak: 0, loops: 0 };
+      st.eventLog = [];
+    }
+    clampLoopBars();
+    indexScoreSvg();
+    rebuildTargets();
+    paintScoreMarks();
+    updateStatsUI();
+    renderWeakBars();
+    initMIDI();
+    setTimeout(() => { try { sizeCanvas(); } catch (e) {} }, 60);
+  }
+
+  function close() {
+    stopRun(true);
+    stopMic();
+    setPickAB(0);
+    st.active = false;
+    st.waitDisplayQ = null;
+    st.activeKeys.clear();
+    S._prMute = new Set();
+    document.body.classList.remove('practicing');
+    if ($p('practiceBar')) $p('practiceBar').hidden = true;
+    if ($p('btnPractice')) $p('btnPractice').classList.remove('on');
+    paintScoreMarks();
+    if (S.arr) buildPart();
+    setTimeout(() => { try { sizeCanvas(); } catch (e) {} }, 60);
+  }
+
+  function toggle() {
+    st.active ? close() : open();
+  }
+
+  function onScoreRender() {
+    if (!st.active) return;
+    indexScoreSvg();
+    const sig = scoreSignature();
+    if (sig !== lastScoreSig) {
+      lastScoreSig = sig;
+      stopRun(true);
+      st.barErrors.clear();
+      st.noteMarks.clear();
+      st.loopA = 1;
+      st.loopB = Math.min(4, (S.arr && S.arr.totalBars) || 1);
+      clampLoopBars();
+      rebuildTargets();
+      renderWeakBars();
+    }
+    paintScoreMarks();
+  }
+
+  // 與底部主速度掣同步
+  ['spdDown', 'spdUp'].forEach(id => {
+    const el = $p(id);
+    if (el) el.addEventListener('click', () => {
+      if (st.active) setTimeout(() => setPracticeSpeed(S.speed), 10);
+    });
+  });
+
+  // 綁定頂部按鈕
+  const btn = $p('btnPractice');
+  if (btn) btn.onclick = toggle;
+
+  return {
+    get active() { return st.active; },
+    get running() { return st.running; },
+    open,
+    close,
+    toggle,
+    startRun,
+    stopRun,
+    restartRun,
+    onInput,
+    onKey,
+    onScoreClick,
+    onScoreRender,
+    tick,
+    displayQ,
+    keyHighlights,
+    focusWeakRange,
+    setPracticeSpeed,
+    getSessionData() {
+      const liveSnap = buildPassSnapshot(false);
+      return {
+        title: S.title,
+        mode: st.mode,
+        hand: st.hand,
+        speed: st.speed,
+        loopOn: st.loopOn,
+        range: rangeBars(),
+        stats: { ...st.stats },
+        barErrors: Object.fromEntries(st.barErrors),
+        events: st.eventLog.slice(),
+        currentPass: liveSnap,
+        lastPass: st.lastPassSnapshot
+      };
+    }
+  };
+})();
