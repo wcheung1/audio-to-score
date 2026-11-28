@@ -1,0 +1,411 @@
+/* ==================== v32 內置「❓ 功能說明」指南彈窗 (js/guide.js) ====================
+   獨立模組，零侵入現有功能：
+   - 隨時喺頂部撳「❓ 功能說明」打開，支援關鍵字即時搜尋、分類篩選同「🚀 即刻打開呢個功能」一鍵直達
+   - 完整涵蓋 v1–v32 所有網頁功能、7 個本機 .bat 批次檔用途、GitHub 上載必傳清單與常見疑難排解
+   ====================================================================================== */
+window.UserGuide = (() => {
+  const CATS = [
+    { id: 'all',      label: '🌟 全部功能' },
+    { id: 'practice', label: '🎯 練琴與評測 (v27–29)' },
+    { id: 'fun',      label: '🎮 遊戲與 MV (v30/32)' },
+    { id: 'audio',    label: '🎻 對齊、修音與 7 號工具 (v31)' },
+    { id: 'score',    label: '🎼 扒譜、寫譜、簡譜與搜譜' },
+    { id: 'deploy',   label: '☁️ GitHub 上載與疑難排解' }
+  ];
+
+  const ITEMS = [
+    {
+      cat: 'practice',
+      ver: 'v27',
+      verCls: 'new',
+      title: '🎯 AI 陪練模式（聽聲／MIDI 實時標紅錯音）',
+      where: '頂部「🎯 陪練模式」',
+      summary: '聽住你喺真鋼琴或電鋼琴彈琴，五線譜即時標色：橙黃＝等待中、綠＝彈啱、紅＝彈錯／漏音、深橙＝錯後修正、黃＝搶拍／拖拍。',
+      steps: [
+        '先開任何一首歌（匯入 MIDI／MusicXML 或先撳「示範」試玩）。',
+        '撳頂部「🎯 陪練模式」打開深綠色陪練列。',
+        '電鋼琴直接插 USB MIDI 線；真鋼琴就撳「🎙 真琴收音：關」轉做「開」並調較靈敏度。',
+        '初學建議揀「逐音跟練（Wait Mode）」＋「只練右手」，撳「▶ 開始陪練」即可逐粒對音；熟咗可轉「跟拍陪練」加 A-B 循環同「自動遞增速 (+5%)」。'
+      ],
+      tip: '真琴開咪記得用 1_Open_Web.bat 或 GitHub Pages (https://) 開網頁，否則瀏覽器唔准開咪；系統會自動開啟「八度寬容」減少泛音誤判。',
+      keywords: '陪練 錯音 標紅 顏色 真琴 咪高峰 MIDI 分手 A-B 循環 逐音 跟拍',
+      action: { label: '🚀 開啟陪練模式', fn: () => { if (window.Practice) Practice.open(); } }
+    },
+    {
+      cat: 'practice',
+      ver: 'v28',
+      verCls: 'new',
+      title: '📊 五維度練琴評測報告 ＋ 進步曲線',
+      where: '頂部「📊 練琴報告」／陪練完成自動彈出',
+      summary: '畫出五邊形雷達圖同 0–100 總分，評估音準、節奏穩定（支援 Rubato 彈性速度寬容）、力度層次、完整性與流暢表現。',
+      steps: [
+        '陪練完成一段或全曲後會自動彈出（亦可隨時撳「📊 練琴報告」查看）。',
+        '點擊「Top 5 薄弱小節」入面任何一小節，即刻帶你跳返陪練做 A-B 循環重練。',
+        '睇中文老師式點評建議（仲有一鍵降速分手跳練掣）。',
+        '切換「📈 進步曲線」分頁，按歌名睇每次總分折線圖，並支援匯出 CSV／JSON。'
+      ],
+      tip: '覺得自己刻意漸慢有感情（Rubato）被扣分？喺雷達圖下面可即時切換「浪漫彈性寬鬆」或「標準 Rubato 寬容」重新計分。',
+      keywords: '報告 雷達圖 五維 總分 老師 點評 薄弱小節 Rubato 進步曲線 折線圖',
+      action: { label: '🚀 睇練琴報告', fn: () => { if (window.Assess) Assess.openReportFromPractice(); } }
+    },
+    {
+      cat: 'practice',
+      ver: 'v28',
+      verCls: 'new',
+      title: '🏆 一鍵錄音／影片測評',
+      where: '頂部「🏆 一鍵測評」',
+      summary: '用手機拍低或錄低自己彈琴嘅 MP3／M4A／WAV／MP4（或 MIDI），對照目前打開嘅樂譜直接打分並出五維報告。',
+      steps: [
+        '先喺主頁打開對應嘅標準參考樂譜。',
+        '撳頂部「🏆 一鍵測評」，拖入你彈琴嘅錄音、影片或 MIDI 檔。',
+        '揀比對聲部（合手／右手／左手）同小節範圍，撳「🚀 開始一鍵五維評測」。',
+        '亦可匯入本機 tools/assess_perf.py 產出嘅離線深度報告 JSON。'
+      ],
+      tip: '全部運算喺瀏覽器本機完成，你嘅錄音／影片唔會上載去任何伺服器。',
+      keywords: '測評 錄音 影片 mp3 mp4 wav m4a 打分 上載 離線 assess_perf',
+      action: { label: '🚀 開啟一鍵測評', fn: () => { if (window.Assess) Assess.openUpload(); } }
+    },
+    {
+      cat: 'practice',
+      ver: 'v29',
+      verCls: 'new',
+      title: '📖 AI 聽聲自動翻頁 ＋ 🖥️ 琴架全螢幕看譜',
+      where: '頂部「📖 自動翻頁」／「🖥️ 琴架全螢幕」',
+      summary: '擺 iPad 或手提電腦喺鋼琴架上面彈琴，系統聽聲或收 MIDI 即時追譜並提前翻頁，雙手完全唔使掂螢幕。',
+      steps: [
+        '撳頂部「🖥️ 琴架全螢幕」進入大字無干擾介面（或在主畫面撳「📖 自動翻頁」）。',
+        '揀睇「🎼 五線譜」或「🔢 簡譜＋歌詞」，再揀翻頁模式（琴架最推薦「📑 半頁預載」）。',
+        '揀「提前 2 拍」，撳「🎙 開始聽聲翻頁」即可雙手直接彈琴。',
+        '停手傾計時會自動「🔇 靜音鎖定」；想由中途開始彈，直接撳譜上任何一小節即重新對齊。'
+      ],
+      tip: '亦支援藍牙翻頁踏板及鍵盤左右方向鍵／PageUp／PageDown，並有夜間護眼模式同隱藏工具列掣。',
+      keywords: '自動翻頁 追譜 score following 琴架 全螢幕 半頁預載 iPad 平板 靜音鎖定',
+      action: { label: '🚀 開啟琴架全螢幕', fn: () => { if (window.Follower) Follower.openStandMode(); } }
+    },
+    {
+      cat: 'fun',
+      ver: 'v30',
+      verCls: 'new',
+      title: '🎮 真·鋼琴瀑布流遊戲模式',
+      where: '頂部「🎮 遊戲模式」',
+      summary: '將目前樂譜變成 60fps 霓虹互動鋼琴音遊，支援 MIDI 電鋼琴、電腦鍵盤、觸控螢幕撳鍵同真鋼琴收音。',
+      steps: [
+        '打開任何一首歌，撳頂部「🎮 遊戲模式」進入全螢幕大廳。',
+        '揀三大玩法：「🎹 傳統音遊（PERFECT/GOOD/MISS）」、「⚡ 競速挑戰（越連擊越快，最高 1.35x）」或「❤️ 極限生存（5 粒心血條＋爆笑稱號）」。',
+        '可即場切換 Lv1–Lv5 難度、雙手／單手（另一隻手自動伴奏）與速度。',
+        '撳「▶ 開始挑戰！」開玩；按 Space 暫停、按 Esc 隨時退出並查看本地最高分排行榜。'
+      ],
+      tip: '平板用家可以直接多指喺底部發光琴鍵撳同滑鍵，電腦鍵盤沿用原本 KeyMap 設定（- / = 轉八度）。',
+      keywords: '遊戲 瀑布流 音遊 DeepPiano combo 競速 生存 血條 排行榜 稱號',
+      action: { label: '🚀 進入遊戲模式', fn: () => { if (window.PianoGame) PianoGame.open(); } }
+    },
+    {
+      cat: 'fun',
+      ver: 'v32',
+      verCls: 'new',
+      title: '🎬 演奏 MV 特效短片製作室',
+      where: '頂部「🎬 製作 MV」／「匯出 ▾ → 製作演奏 MV…」',
+      summary: '一鍵將你嘅樂譜同演奏做成 16:9（YouTube）或 9:16（Reels / Shorts / 抖音 / WhatsApp）帶尾焰粒子、發光 88 鍵同卡拉 OK 歌詞嘅 MV 短片。',
+      steps: [
+        '打開樂譜（有歌詞更正！），撳頂部「🎬 製作 MV」。',
+        '揀畫面比例（橫度 16:9 或直度 9:16）、主題風格（霓虹極光／浪漫星空／溫暖木紋音樂廳／極簡純白）同上方譜面（簡譜卡拉 OK／滾動五線譜／純瀑布流）。',
+        '揀音軌：樂譜合成三角琴聲、原曲錄音（支援大師對齊）或階段五修音後音軌。',
+        '撳「▶ 即時預覽 MV」睇效果，滿意後撳「🎬 一鍵匯出 MV 短片」生成兼下載。'
+      ],
+      tip: '整 IG Reels / Shorts 建議揀「直度 9:16」＋ 錄副歌 8–16 小節，幾十秒就出到超靚成品！',
+      keywords: 'MV 短片 影片 匯出 YouTube Reels Shorts 抖音 WhatsApp 9:16 16:9 卡拉OK 特效',
+      action: { label: '🚀 開啟 MV 製作室', fn: () => { if (window.MvStudio) MvStudio.open(); } }
+    },
+    {
+      cat: 'audio',
+      ver: 'v31',
+      verCls: 'new',
+      title: '🎻 大師課模式：真實原曲逐小節精準對齊',
+      where: '頂部「🎻 精準對齊原曲」',
+      summary: '用 DTW 演算法將原曲或名家演奏錄音逐小節精準對齊樂譜，從此「原曲」模式撳邊小節就由最準嗰一秒開始播，紅線緊貼 Rubato 唔甩拍。',
+      steps: [
+        '先開樂譜，撳頂部「🎻 精準對齊原曲」。',
+        '拖入原曲或鋼琴家演奏嘅 MP3／M4A／WAV，撳「🚀 開始 DTW 逐小節對齊」。',
+        '完成後下方會畫出「速度對比曲線（BPM）」同「力度對比曲線」，撳任何一小節即刻由嗰度播原曲。',
+        '匯出 MusicXML 時會自動永久保存對齊表，下次匯入自動還原。'
+      ],
+      tip: '亦支援用 7_Audio_Align_and_Fix.bat (Python) 做超高精度對齊，再匯入 .align.json。',
+      keywords: '大師課 對齊 原曲 DTW 甩拍 Rubato 速度曲線 力度曲線 alignMap',
+      action: { label: '🚀 開啟大師對齊', fn: () => { if (window.Masterclass) Masterclass.open('align'); } }
+    },
+    {
+      cat: 'audio',
+      ver: 'v31',
+      verCls: 'new',
+      title: '✨ AI 一鍵修音 ＋ 真實錄音音質美化',
+      where: '頂部「✨ AI 修音」／陪練列「✨ AI 修音」',
+      summary: '幫你嘅 MIDI 演奏無損修復錯音、微調節奏兼加音樂廳殘響；或者幫真實鋼琴錄音做降噪、暖聲 EQ、立體聲殘響同響度標準化。',
+      steps: [
+        '撳頂部「✨ AI 修音」，揀「✨ AI MIDI 修音」或「🎚️ 真實錄音美化」分頁。',
+        'MIDI 修音可讀取剛才陪練紀錄、AI 原始轉錄、上載 MIDI 或「● 即場錄一段」。',
+        '拉動三個滑桿（錯音修復強度、節奏微調拉正、力度平滑＋音樂廳殘響），撳 A/B 掣前後對比試聽。',
+        '滿意後一鍵匯出完美版 MP3／WAV／MIDI（仲可直接交俾「🎬 製作 MV」當音軌！）。'
+      ],
+      tip: '真實錄音美化同時有純瀏覽器即用版，以及雙擊即用嘅 Windows 本機深度版 7_Audio_Align_and_Fix.bat。',
+      keywords: '修音 美化 錯音修復 節奏拉正 殘響 Reverb EQ 降噪 響度 匯出 MP3 WAV',
+      action: { label: '🚀 開啟 AI 修音', fn: () => { if (window.Masterclass) Masterclass.open('polish'); } }
+    },
+    {
+      cat: 'audio',
+      ver: 'v31 本機',
+      verCls: 'warn',
+      title: '💻 7_Audio_Align_and_Fix.bat（本機 7 號工具）與 1–6 號工具',
+      where: '電腦項目資料夾內雙擊 .bat',
+      summary: 'Windows 本機批次檔清單，7 號工具專門負責高精度 Python 錄音對齊同專業降噪母帶美化。',
+      steps: [
+        '1_Open_Web.bat：開本機小伺服器打開網頁（開咪同用 AI 模型必用，唔使裝 Python）。',
+        '2_Install_HQ_Tool.bat：安裝高質 AI 扒譜同 7 號工具所需嘅獨立 Python 環境（只裝一次）。',
+        '3_HQ_Transcribe.bat：高質離線歌曲扒譜（純鋼琴／抽鋼琴／任何樂器／6 聲部分部／清唱）。',
+        '5_Install_Scan_Tool.bat & 6_Scan_to_Score.bat：樂譜 PDF／手機相掃描變 MusicXML＋MIDI。',
+        '7_Audio_Align_and_Fix.bat：揀 [1] 輸出 .align.json 俾網頁匯入做大師對齊；揀 [2] 幫真實錄音做頻譜降噪、暖聲 EQ、音樂廳殘響同跑音修補。'
+      ],
+      tip: '唔想裝 Python 嘅話，網頁版已經內建咗純瀏覽器版對齊同修音，照樣即開即用！',
+      keywords: '7_Audio_Align_and_Fix bat 批次檔 audio_pro python 工具 安裝 轉錄 掃描',
+      action: null
+    },
+    {
+      cat: 'score',
+      ver: 'v32',
+      verCls: 'new',
+      title: '🔍 本地曲庫「彈／哼幾粒音搜譜」',
+      where: '頂部「曲庫 / 網址」→「🔍 彈／哼幾個音搜譜」',
+      summary: '唔記得歌名淨係記得幾句旋律？對住咪哼或隨手彈 5–10 粒音，不論移咗咩調，即時由本地同 GitHub 曲庫搵出最似嘅 Top 5 曲目。',
+      steps: [
+        '撳頂部「曲庫 / 網址」，切換去「🔍 彈／哼幾個音搜譜」分頁。',
+        '平時開過嘅歌會自動入庫；如果想搜尋你 GitHub 嘅 midi 資料夾，撳一次「📥 掃描索引 GitHub 曲庫」。',
+        '撳「🎤 對咪哼唱搜譜」哼幾粒音再按停，或者直接喺迷你琴鍵／電腦鍵盤／MIDI 電鋼琴彈 5–10 粒音。',
+        '下面會即時按相似度排序列出最似嘅 5 首歌，撳「▶ 打開」即可直接載入！'
+      ],
+      tip: '採用移調不變相對音程（Parsons Code ＋ 半音音程），無論你用 C 調定 G 調唱高唱低都一樣搜到。',
+      keywords: '搜譜 搵歌 旋律 哼歌 曲庫 GitHub Parsons 指紋 IndexedDB',
+      action: { label: '🚀 開啟旋律搜譜', fn: () => { if (window.LibSearch) LibSearch.openSearchTab(); } }
+    },
+    {
+      cat: 'score',
+      ver: '核心',
+      verCls: '',
+      title: '🔢 簡譜預覽 ＋ 整篇歌詞對齊 ＋ 簡譜 PDF',
+      where: '控制列「🔢 簡譜 / 歌詞」',
+      summary: '用 1 2 3 4 簡譜睇人聲旋律，成篇歌詞一次過貼上去，再用「後移／前移／拆連音」微調對齊，支援匯出純簡譜 PDF 同 MusicXML。',
+      steps: [
+        '先開一首歌，撳控制列「🔢 簡譜 / 歌詞」。',
+        '喺上方文字框貼上成篇歌詞，撳「📥 由頭填入」。',
+        '揀任何一粒音，按 Space 後移一格、Backspace 前移一格；見到連音線想填字直接雙擊拆開。',
+        '對齊完撳「💾 儲存 MusicXML（含歌詞）」備份，或撳「📄 匯出簡譜 PDF」。'
+      ],
+      tip: '對好咗嘅歌詞會自動同步落五線譜、琴架全螢幕簡譜，同埋「🎬 製作 MV」嘅卡拉 OK 逐字歌詞！',
+      keywords: '簡譜 歌詞 對齊 PDF 連音 1234 人聲',
+      action: { label: '🚀 開啟簡譜／歌詞', fn: () => { const b = document.getElementById('btnJianpu'); if (b) b.click(); } }
+    },
+    {
+      cat: 'score',
+      ver: '核心',
+      verCls: '',
+      title: '🎹 配和弦（✨ 美化）／ 🎼 自動編曲 ／ ✎ 編輯譜',
+      where: '控制列按鈕群',
+      summary: '幫單旋律配出專業和弦同伴奏（原譜唔郁）、用 8 種風格一鍵自動編曲，或好似 MuseScore 咁逐粒改譜加符號。',
+      steps: [
+        '🎹 配和弦：保留原譜旋律，按樂理／AI 配和弦並用「✨ 美化」加 7/9 色彩、低音級進同副屬和弦，再配伴奏型。',
+        '🎼 自動編曲：只取旋律，用流行抒情／周杰倫式／中國風／R&B／Bossa 等風格自動編成首多樂器合奏。',
+        '🎸 和弦分析：上載一首原曲 MP3，似 Chord AI 咁即時聽出每拍和弦同調性。',
+        '✎ 編輯譜：改音高（↑↓）、時值（3–7）、框選複製貼上（Ctrl+C/V）、加反覆記號、漸強漸弱同每行小節數。'
+      ],
+      tip: '改完譜記得用「匯出 ▾ → MusicXML」儲低，會連埋歌詞、Swing、音量、大師對齊表 100% 還原。',
+      keywords: '配和弦 美化 自動編曲 編輯譜 和弦分析 哼歌 新樂譜 扒譜 Lv1 Lv5 難度',
+      action: { label: '🚀 開啟配和弦', fn: () => { const b = document.getElementById('btnChord'); if (b) b.click(); } }
+    },
+    {
+      cat: 'deploy',
+      ver: '必睇',
+      verCls: 'warn',
+      title: '☁️ 上載去 GitHub Pages（俾 iPad／手機隨時開）',
+      where: 'GitHub Public Repo 根目錄',
+      summary: '由 v27 起功能已模組化，唔可以再淨係上載 index.html！一定要連埋 js 同 css 資料夾一齊拖上去。',
+      steps: [
+        '喺 GitHub 開一個 Public repo（例如 Music-Audio-to-Score），進入「Add file → Upload files」。',
+        '打開電腦檔案總管，同時揀選：index.html、js 資料夾、css 資料夾、models 資料夾、midi 資料夾（連同 README.md／docs）。',
+        '直接成批拖入瀏覽器上載框（唔好用 choose your files，嗰個揀唔到資料夾），等全部出齊按「Commit changes」。',
+        'Settings → Pages → Source 揀 Deploy from a branch (main / root) → Save，等 1–2 分鐘打開網址並按 Ctrl+F5。'
+      ],
+      tip: '所有 .bat 檔同 tools 資料夾只係電腦本機用，唔使上載去 GitHub（上載咗亦冇害）。',
+      keywords: 'GitHub Pages 上載 upload js css models midi iPad 404 更新',
+      action: null
+    },
+    {
+      cat: 'deploy',
+      ver: '排錯',
+      verCls: 'warn',
+      title: '🛠️ 常見問題快速排錯（冇聲／開唔到咪／更新冇反應）',
+      where: '電腦與 iPad 常用排錯',
+      summary: '遇到 iPad 冇聲、咪高峰用唔到或者更新完見唔到新按鈕，跟下面四招即刻解決。',
+      steps: [
+        '開唔到咪或讀唔到 AI 模型：唔好直接雙擊 index.html（file://），請改為雙擊 1_Open_Web.bat 開本機伺服器，或用 GitHub Pages 的 https:// 網址。',
+        'iPad／iPhone 撳掣冇琴聲：先撳底部「🔊 測試聲音」，並檢查機身側面靜音掣／控制中心「鐘仔」有冇開咗靜音模式。',
+        '更新完仲見唔到新掣：瀏覽器緩存咗舊版，電腦請按 Ctrl + F5 強制重新整理；iPad 可關咗分頁再開過。',
+        '雙擊 .bat 黑視窗一閃即走或被 Windows 攔截：先喺 .zip 按右鍵 → 內容 → 剔「解除封鎖」再解壓；見到藍色保護提示撳「其他資訊 → 仍要執行」。'
+      ],
+      tip: '項目資料夾內附有完整詳細版《Music Editor v32 保姆級教學.docx》，隨時可用 Word 打開細閱。',
+      keywords: '冇聲 靜音 iPad 咪高峰 權限 緩存 F5 解除封鎖 排錯 bug',
+      action: null
+    }
+  ];
+
+  const st = {
+    uiBuilt: false,
+    cat: 'all',
+    query: ''
+  };
+
+  const $d = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+  function buildUI() {
+    if (st.uiBuilt) return;
+    st.uiBuilt = true;
+
+    const modal = document.createElement('div');
+    modal.id = 'guideModal';
+    modal.className = 'gd-modal';
+    modal.hidden = true;
+    modal.innerHTML = `
+      <div class="gd-card" role="dialog" aria-modal="true" aria-label="Music Editor v32 功能說明指南">
+        <div class="gd-head">
+          <div class="gd-head-top">
+            <div>
+              <h2>❓ Music Editor v32 功能說明與操作速查</h2>
+              <div class="gd-head-sub">搵唔到某個功能點玩？打關鍵字搜尋或撳分類，每張卡都附有步驟同「一鍵直達」按鈕。</div>
+            </div>
+            <button type="button" class="gd-btn" id="gdClose">✕ 關閉（Esc）</button>
+          </div>
+          <div class="gd-search-row">
+            <div class="gd-search-wrap">
+              <input type="text" id="gdSearchInput" placeholder="搜尋功能關鍵字，例如：錯音、翻頁、MV、7號、GitHub、遊戲、簡譜、咪…">
+              <button type="button" id="gdClearSearch" title="清除搜尋">✕</button>
+            </div>
+            <span class="gd-count" id="gdCountBadge">共 ${ITEMS.length} 項說明</span>
+          </div>
+          <div class="gd-tabs" id="gdCatTabs">
+            ${CATS.map(c => `<button type="button" class="gd-tab ${c.id === 'all' ? 'on' : ''}" data-cat="${c.id}">${esc(c.label)}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="gd-body">
+          <div class="gd-grid" id="gdCardList"></div>
+        </div>
+
+        <div class="gd-foot">
+          <span>💡 完整圖文手冊已隨壓縮包附上：<b>Music Editor v32 保姆級教學.docx</b>（所有新舊功能皆收錄）</span>
+          <button type="button" class="gd-btn" id="gdFootClose">知道，關閉</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const closeFn = () => close();
+    $d('gdClose').onclick = closeFn;
+    $d('gdFootClose').onclick = closeFn;
+    modal.onclick = e => { if (e.target === modal) closeFn(); };
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !modal.hidden) { e.preventDefault(); closeFn(); }
+    });
+
+    $d('gdSearchInput').oninput = e => {
+      st.query = e.target.value.trim().toLowerCase();
+      renderCards();
+    };
+    $d('gdClearSearch').onclick = () => {
+      st.query = '';
+      if ($d('gdSearchInput')) { $d('gdSearchInput').value = ''; $d('gdSearchInput').focus(); }
+      renderCards();
+    };
+    $d('gdCatTabs').querySelectorAll('.gd-tab').forEach(btn => {
+      btn.onclick = () => {
+        st.cat = btn.dataset.cat;
+        $d('gdCatTabs').querySelectorAll('.gd-tab').forEach(b => b.classList.toggle('on', b.dataset.cat === st.cat));
+        renderCards();
+      };
+    });
+
+    renderCards();
+  }
+
+  function renderCards() {
+    const host = $d('gdCardList');
+    if (!host) return;
+    const q = st.query;
+    const filtered = ITEMS.filter(it => {
+      if (st.cat !== 'all' && it.cat !== st.cat) return false;
+      if (!q) return true;
+      const hay = [it.title, it.where, it.summary, it.tip, it.keywords, ...(it.steps || [])].join(' ').toLowerCase();
+      return q.split(/\s+/).every(tok => hay.includes(tok));
+    });
+
+    if ($d('gdCountBadge')) $d('gdCountBadge').textContent = `顯示 ${filtered.length} / ${ITEMS.length} 項`;
+
+    if (!filtered.length) {
+      host.innerHTML = `<div class="gd-empty">搵唔到同「${esc(st.query)}」相關嘅說明，試吓轉其他關鍵字或撳「🌟 全部功能」。</div>`;
+      return;
+    }
+
+    host.innerHTML = filtered.map((it, idx) => `
+      <div class="gd-item">
+        <div class="gd-item-top">
+          <div class="gd-item-title">${esc(it.title)}</div>
+          <span class="gd-ver ${it.verCls || ''}">${esc(it.ver)}</span>
+        </div>
+        <div class="gd-summary">${esc(it.summary)}</div>
+        <ol class="gd-steps">
+          ${(it.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}
+        </ol>
+        ${it.tip ? `<div class="gd-tip">💡 ${esc(it.tip)}</div>` : ''}
+        <div class="gd-item-foot">
+          <span class="gd-where">入口：${esc(it.where)}</span>
+          ${it.action ? `<button type="button" class="gd-btn go" data-gd-act="${idx}">${esc(it.action.label)}</button>` : ''}
+        </div>
+      </div>
+    `).join('');
+
+    host.querySelectorAll('[data-gd-act]').forEach(btn => {
+      btn.onclick = () => {
+        const it = filtered[+btn.dataset.gdAct];
+        if (it && it.action && typeof it.action.fn === 'function') {
+          close();
+          setTimeout(() => it.action.fn(), 30);
+        }
+      };
+    });
+  }
+
+  function open(cat) {
+    buildUI();
+    if (cat && CATS.some(c => c.id === cat)) {
+      st.cat = cat;
+      $d('gdCatTabs').querySelectorAll('.gd-tab').forEach(b => b.classList.toggle('on', b.dataset.cat === st.cat));
+    }
+    renderCards();
+    if ($d('guideModal')) $d('guideModal').hidden = false;
+    setTimeout(() => { if ($d('gdSearchInput')) $d('gdSearchInput').focus(); }, 40);
+  }
+
+  function close() {
+    if ($d('guideModal')) $d('guideModal').hidden = true;
+  }
+
+  function bindButton() {
+    const b = $d('btnGuide');
+    if (b) b.onclick = () => open();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindButton);
+  } else {
+    bindButton();
+  }
+
+  return { open, close };
+})();
