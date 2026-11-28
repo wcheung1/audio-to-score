@@ -153,7 +153,7 @@ window.LibSearch = (() => {
   }
 
   function extractCurrentScoreMelody() {
-    if (!window.S || !S.arr) return [];
+    if ((typeof S === 'undefined' || !S || !S.arr)) return [];
     const V = S.arr;
     // 優先揀人聲分部，否則右手，否則第一個有音高分部
     const parts = (V.parts || []).filter(p => !p.hidden && !p.drum && p.notes && p.notes.length);
@@ -255,7 +255,7 @@ window.LibSearch = (() => {
   }
 
   async function indexCurrentScore(silent) {
-    if (!window.S || !S.arr) return;
+    if ((typeof S === 'undefined' || !S || !S.arr)) return;
     const melody = extractCurrentScoreMelody();
     if (melody.length < 4) return;
     const fp = pitchesToFingerprint(melody);

@@ -100,7 +100,7 @@ window.Assess = (() => {
 
   /* ==================== 1. 讀取目前樂譜目標音符與力度輪廓 ==================== */
   function extractScoreContext(hand, barA, barB) {
-    if (!window.S || !S.arr) return null;
+    if ((typeof S === 'undefined' || !S || !S.arr)) return null;
     const V = S.arr;
     const B = V.B || 4;
     const totalBars = V.totalBars || 1;
@@ -533,7 +533,7 @@ window.Assess = (() => {
     const report = {
       id: 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       ts: payload.ts || Date.now(),
-      title: payload.title || (window.S && S.title) || '未命名',
+      title: payload.title || ((typeof S !== 'undefined' && S) && S.title) || '未命名',
       source: payload.source || 'practice',
       sourceLabel: payload.sourceLabel || (payload.source === 'audio' ? '錄音 / 影片測評' : payload.source === 'midi' ? 'MIDI 錄音測評' : payload.source === 'offline' ? '離線深度評測' : (isWait ? '逐音跟練' : '跟拍陪練')),
       mode: payload.mode || 'tempo',
@@ -1821,7 +1821,7 @@ window.Assess = (() => {
   }
 
   function syncUploadDefaults() {
-    if (!window.S || !S.arr) return;
+    if ((typeof S === 'undefined' || !S || !S.arr)) return;
     const maxB = S.arr.totalBars || 1;
     const aInp = $a('asUpFromBar'), bInp = $a('asUpToBar');
     if (aInp) { aInp.max = maxB; if (!aInp.value || +aInp.value > maxB) aInp.value = 1; }
@@ -1868,7 +1868,7 @@ window.Assess = (() => {
 
   async function runUploadAssessment() {
     if (state.analyzing) return;
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先喺主頁打開一份目標樂譜（匯入 MIDI／MusicXML、上載扒譜，或者撳「示範」），再上載你彈琴嘅錄音做對比測評！');
       return;
     }
@@ -2097,7 +2097,7 @@ window.Assess = (() => {
     if (!sel) return;
 
     const songs = [...new Set(hist.map(x => x.title).filter(Boolean))];
-    const curTitle = (state.currentReport && state.currentReport.title) || (window.S && S.title) || '';
+    const curTitle = (state.currentReport && state.currentReport.title) || ((typeof S !== 'undefined' && S) && S.title) || '';
     const prevSel = sel.value;
 
     sel.innerHTML = `<option value="__ALL__">全部歌曲（${hist.length} 筆）</option>` +
@@ -2221,7 +2221,7 @@ window.Assess = (() => {
   }
 
   function openUpload() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先打開一份參考樂譜（匯入 MIDI／MusicXML、上載音頻扒譜，或者撳頂部「示範」），再用「🏆 一鍵測評」對照樂譜分析你嘅彈奏錄音！');
       return;
     }

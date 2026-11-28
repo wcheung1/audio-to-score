@@ -90,12 +90,12 @@ window.Follower = (() => {
 
   /* ==================== 1. 樂譜半拍色度模板序列建立 ==================== */
   function scoreSignature() {
-    if (!window.S || !S.arr) return '';
+    if ((typeof S === 'undefined' || !S || !S.arr)) return '';
     return [S.title, S.arr.totalBars, S.arr.B, S.arr.bpm, S.arr.rh.length, S.arr.lh.length, (S.arr.parts || []).length, S.level, st.standView].join('|');
   }
 
   function buildTemplates(force) {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       st.templates = [];
       st.logP = null;
       return;
@@ -578,7 +578,7 @@ window.Follower = (() => {
 
   /* ==================== 5. 開始 / 暫停聽聲追蹤 ==================== */
   async function startListening() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先打開一份樂譜（匯入 MIDI／MusicXML、扒譜或撳「示範」），再開啟自動翻頁！');
       return;
     }
@@ -636,7 +636,7 @@ window.Follower = (() => {
     const lookAheadQ = curQ + st.lookAheadBeats;
 
     // A. 更新主頁五線譜游標與平滑捲動
-    if (st.active && !st.standOpen && window.S && S.cmap && S.cmap.length) {
+    if (st.active && !st.standOpen && (typeof S !== 'undefined' && S) && S.cmap && S.cmap.length) {
       const line = ensureMainCursor();
       const M = S.cmap;
       let lo = 0, hi = M.length - 1, idx = 0;
@@ -1017,7 +1017,7 @@ window.Follower = (() => {
   }
 
   function renderStandScore() {
-    if (!st.standOpen || !window.S || !S.arr) return;
+    if (!st.standOpen || (typeof S === 'undefined' || !S || !S.arr)) return;
     const stage = $f('stStage');
     if (!stage) return;
 
@@ -1272,7 +1272,7 @@ window.Follower = (() => {
   }
 
   function openStandMode() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先打開一份樂譜（匯入 MIDI／MusicXML、上載音頻扒譜或撳「示範」），再開琴架全螢幕看譜！');
       return;
     }
@@ -1459,14 +1459,14 @@ window.Follower = (() => {
 
   /* ==================== 9. 生命週期與主編輯器接駁 ==================== */
   function open() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先打開一份樂譜（匯入 MIDI／MusicXML、上載音頻扒譜或撳「示範」），再開啟自動翻頁！');
       return;
     }
     buildControlBar();
     if (window.Practice && Practice.active) Practice.close();
-    if (window.S && S.editing && typeof Ed !== 'undefined') Ed.stop();
-    if (window.S && S.playing && typeof pause === 'function') pause();
+    if ((typeof S !== 'undefined' && S) && S.editing && typeof Ed !== 'undefined') Ed.stop();
+    if ((typeof S !== 'undefined' && S) && S.playing && typeof pause === 'function') pause();
 
     st.active = true;
     document.body.classList.add('following');
@@ -1497,7 +1497,7 @@ window.Follower = (() => {
   }
 
   function onScoreClick(el) {
-    if (!st.active || !window.S || !S.arr || !S.abcMap) return false;
+    if (!st.active || (typeof S === 'undefined' || !S || !S.arr) || !S.abcMap) return false;
     const sc = el && el.startChar;
     if (sc == null) return false;
     const m = S.abcMap.find(x => sc < x.e && el.endChar > x.s);

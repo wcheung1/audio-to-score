@@ -1,0 +1,83 @@
+/* ==================== v34 專業鋼琴 Voicing 聲部進行與體檢樣式 (css/voicing_v2.css) ==================== */
+.vo2-style-wrap{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:2px 8px;
+  border-radius:8px;
+  background:#eef6ff;
+  border:1px solid #93c5fd;
+  color:#1e3a8a;
+  font-weight:600;
+}
+.vo2-style-wrap select{
+  font-weight:600;
+  color:#1e3a8a;
+  border-color:#60a5fa;
+}
+
+.vo2-audit-box{
+  margin:6px 0 8px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:#f8fafc;
+  border:1px solid #cbd5e1;
+  font-size:12.5px;
+  color:#1e293b;
+}
+.vo2-audit-box[hidden]{
+  display:none !important;
+}
+.vo2-pills{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 10px;
+  margin:6px 0;
+}
+.vo2-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 9px;
+  border-radius:999px;
+  font-size:11.5px;
+  font-weight:700;
+  background:#dcfce7;
+  color:#166534;
+  border:1px solid #86efac;
+}
+.vo2-pill.warn{
+  background:#fef3c7;
+  color:#92400e;
+  border-color:#fcd34d;
+}
+.vo2-pill.info{
+  background:#e0f2fe;
+  color:#075985;
+  border-color:#7dd3fc;
+}
+.vo2-tbl{
+  width:100%;
+  border-collapse:collapse;
+  margin-top:6px;
+  font-size:11.8px;
+}
+.vo2-tbl th,
+.vo2-tbl td{
+  padding:4px 7px;
+  border-bottom:1px solid #e2e8f0;
+  text-align:left;
+}
+.vo2-tbl th{
+  background:#eef2f6;
+  font-weight:700;
+  color:#334155;
+}
+.vo2-ok{
+  color:#059669;
+  font-weight:700;
+}
+.vo2-err{
+  color:#dc2626;
+  font-weight:700;
+}

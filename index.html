@@ -479,6 +479,10 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
 <link rel="stylesheet" href="css/mv_studio.css">
 <link rel="stylesheet" href="css/lib_search.css">
 <link rel="stylesheet" href="css/guide.css">
+<link rel="stylesheet" href="css/harmony_v2.css">
+<link rel="stylesheet" href="css/voicing_v2.css">
+<link rel="stylesheet" href="css/beautify_v2.css">
+<link rel="stylesheet" href="css/style_brain.css">
 </head>
 <body>
 <div class="app">
@@ -871,23 +875,48 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
       <label>調 <select id="chKey"></select></label>
       <label title="每小節換幾多次和弦。慢歌 / 4/4：每小節 2 粒；兒歌、2/4、3/4：每小節 1 粒">和弦密度 <select id="chRate"><option value="bar">每小節 1 粒</option><option value="half">每小節 2 粒</option><option value="beat">每拍 1 粒</option></select></label>
       <label title="會用邊類和弦">和弦用法 <select id="chPreset"></select></label>
+      <label class="hv2-safety-wrap" title="v33 自然安全度保護鎖：保守純淨最穩陣、標準流行兼顧順耳與色彩、進階色彩開放更多延伸與離調但仍強制解決">自然安全度 <select id="chSafety"><option value="pure">🛡️ 保守純淨</option><option value="standard" selected>✨ 標準流行</option><option value="rich">🎨 進階色彩</option></select></label>
       <label title="重拍（每小節第一拍；4/4 嘅第三拍）嗰粒旋律音一定要係和弦嘅骨幹音（三和弦或者七和弦入面），唔計 9、11、13"><input type="checkbox" id="chStrict" checked> 重拍音一定係和弦音</label>
     </div>
     <div class="arrset">
       <button class="btn primary" id="chAuto" title="按樂理規則：重拍音係和弦音、功能進行（主–下屬–屬–主）、樂句尾 ii–V–I / IV–V–I 終止、低音順">🎼 按樂理自動配</button>
-      <span class="chai">🤖 AI 風格 <select id="chGenre"></select><select id="chDecade"></select><button class="btn" id="chAIGo" title="ChordSeqAI 按你揀嘅風格逐粒估，但只會揀夾重拍音嘅和弦；你自己揀咗嘅會保留">AI 配</button></span>
+      <span class="chai">🤖 AI 風格 <select id="chGenre"></select><select id="chDecade"></select><button class="btn" id="chAIGo" title="v36 旋律感知 AI：先以旋律骨幹音、樂句終止同調性過濾重排，再補做低音級進轉位優化">AI 配</button><label class="sb-ai-opt" title="AI 配完自動補做低音級進轉位優化（C – G/B – Am – Am/G）"><input type="checkbox" id="chAiBassOpt" checked> 級進低音</label></span>
       <label id="chAIFileL" hidden class="muted">揀模型檔（chordseq-conditional-small.onnx）<input type="file" id="chAIFile" accept=".onnx"></label>
       <button class="btn" id="chClear">🧹 清除和弦</button>
+      <button class="btn" id="chV2BacktestBtn" title="用內建兒歌、華語抒情、小調三首測試曲即時檢驗撞音率、終止式與轉位解決率">🧪 自動回測驗證</button>
     </div>
     <div class="arrset chlib">
       <label title="配和弦同「學返原曲左手型」伴奏會參考歌庫入面學過嘅歌（例如周杰倫原版鋼琴譜）：旋律似邊段，就用嗰段原曲嘅和弦同左手"><input type="checkbox" id="chUseLib" checked> 📚 參考歌庫（<span id="chLibN">0</span> 首）</label>
       <button class="btn" id="chLearn" title="將而家份譜（要有左右手，例如匯入嘅原版鋼琴譜）嘅和弦同左手型記入歌庫">📚 學習而家份譜</button>
-      <button class="btn" id="chLibMgr">管理歌庫 ▾</button>
+      <button class="btn" id="chLibMgr">管理歌庫 ▾</button><span class="sb-mini-badge" id="sbMiniBadge" hidden></span>
       <div id="chLibBox" hidden></div>
     </div>
     <div class="chbeau">
-      <div class="row"><b>✨ 美化和弦</b><span class="muted">將而家啲和弦一步步加靚：先有簡單和弦（自動配、AI 配或者自己揀），再撳「✨ 美化」。旋律一粒都唔郁，重拍音規則照守，撞旋律嘅色彩音唔會加。</span></div>
-      <div class="row bzopts">
+      <div class="row"><b>✨ 四層可控美化和弦（v35）</b><span class="muted">按一下即可喺四個層級之間自由升降（永遠由原版重計，唔會越疊越亂），每級皆支援「↔ 前後對比試聽」同白話解釋。</span></div>
+      <div class="bz2-level-bar">
+        <div class="bz2-level-top">
+          <div class="bz2-lvl-btns" id="bzLevelBtns">
+            <button type="button" class="bz2-lvl-btn" data-lv="0">Lv0 純淨三和弦<small>乾淨原位底稿</small></button>
+            <button type="button" class="bz2-lvl-btn on" data-lv="1">Lv1 清新流行<small>add9・m7・maj7</small></button>
+            <button type="button" class="bz2-lvl-btn" data-lv="2">Lv2 華語抒情<small>級進低音＋副屬＋sus4</small></button>
+            <button type="button" class="bz2-lvl-btn" data-lv="3">Lv3 進階色彩<small>IVm・減七・Line Cliché</small></button>
+          </div>
+          <span style="flex:1"></span>
+          <button type="button" class="mini" id="bzAdvToggle" title="展開或收起逐項手動勾選微調">⚙ 細項微調 ▾</button>
+        </div>
+        <div class="bz2-slider-row">
+          <span>美化強度滑桿：</span>
+          <input type="range" id="bzLevelSlider" min="0" max="3" step="1" value="1">
+          <b id="bzLevelLabel">Lv1 清新流行</b>
+        </div>
+        <div class="bz2-lvl-desc" id="bzLevelDesc">喺三和弦基礎上只加柔和色彩音（Cadd9、Fmaj7、Dm7、Am7），低音保持穩定原位、唔插離調。</div>
+      </div>
+      <div class="bz2-phrase-row">
+        <span><b>🎼 成句經典進行：</b>由第 <input type="number" id="bzPhraseBar" min="1" value="1" style="width:52px;text-align:center"> 小節套用</span>
+        <select id="bzPhraseSel"></select>
+        <button type="button" class="btn" id="bzPhraseApply" title="將完整 4 小節或 8 小節經典進行套入指定樂句並即時試聽">▶ 套用並試聽</button>
+      </div>
+      <div class="row bzopts" id="bzAdvOpts" hidden>
         <label title="輕：add9、m7、7；中：再加 maj7、9；濃：9、11、13、6/9，副屬前面仲會加 ii">深淺 <select id="bzDepth"><option value="1">輕（add9・m7・7）</option><option value="2" selected>中（maj7・9）</option><option value="3">濃（9・11・13・ii–V）</option></select></label>
         <label title="I → Cadd9 / Cmaj7、IV → Fmaj7、ii → Dm7、V → G7 / G9、vi → Am7…；加嘅音同旋律撞半音就唔加"><input type="checkbox" id="bzExt" checked> 7 / 9 / 11 色彩</label>
         <label title="屬和弦（例如去 C 嘅 G）夠兩拍：前半 Gsus4、後半 G，旋律有 B 就唔掛"><input type="checkbox" id="bzSus" checked> sus4 → 解決</label>
@@ -902,6 +931,8 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
       <div id="bzLog" class="bzlog" hidden></div>
     </div>
     <div class="muted" id="chMsg" style="min-height:18px"></div>
+    <div class="hv2-bar" id="chV2Summary" hidden></div>
+    <div class="hv2-bt-box" id="chV2BacktestBox" hidden></div>
     <div class="chvers" id="chVers" hidden></div>
     <div class="chkb" id="chKb">
       <div class="chkbtop"><b id="chKbName">🎹</b><span id="chKbInfo" class="muted">試聽時琴鍵會跟住和弦著燈（橙 = 和弦 / 伴奏，藍 = 旋律）。撳網格一格，就可以喺琴鍵加 / 減音自己砌和弦。</span><span style="flex:1"></span><button class="btn" id="chKbHide">收埋琴鍵</button></div>
@@ -910,6 +941,7 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
         <div class="row"><span id="chKbId"></span><span style="flex:1"></span><button class="btn" id="chKbPlay">▶ 聽</button><button class="btn" id="chKbClr">清晒</button><button class="btn primary" id="chKbUse">✓ 用呢個按法</button></div>
         <div class="chsec" id="chKbCandT">夾你揀嘅音、又夾呢格旋律嘅和弦（越前越推介）</div><div class="chopts" id="chKbCands"></div></div>
     </div>
+    <div class="ch-diag-bar" id="chDiagBar" hidden></div>
     <div class="chgrid" id="chGrid"></div>
     <div class="chlegend"><span><i class="ok"></i>綠 = 重拍音全部係和弦音</span><span><i class="col"></i>橙 = 重拍音係色彩音（9／maj7／6，周杰倫式張力）</span><span><i class="bad"></i>紅 = 有重拍音唔喺和弦入面（會撞）</span><span>藍字 = 你自己揀；紫字 = AI 揀；粉紅字 = ✨ 美化；黑字 = 樂理自動配</span><span id="chStat"></span></div>
     <h3>伴奏</h3>
@@ -918,12 +950,16 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
       <label>放喺 <select id="chPlace"><option value="staff">新增一行「伴奏」（原譜全部唔郁）</option><option value="lh">鋼琴左手（取代原本左手；右手旋律唔郁）</option><option value="cello">大提琴（新加一行，用「大提琴」伴奏型）</option></select></label>
       <label title="伴奏上面嗰幾粒音（唔計低音）整體高 / 低八度">和弦音高 <select id="chUpSh"><option value="-12">低八度（厚）</option><option value="0" selected>標準</option><option value="12">高八度（清）</option></select></label>
       <label title="低音太低會濁，可以揀高八度">低音 <select id="chBassSh"><option value="-12">低八度</option><option value="0" selected>標準</option><option value="12">高八度（清啲）</option></select></label>
+      <label class="vo2-style-wrap" title="v34 專業鋼琴 Voicing 排列：嚴守 C3 以下唔堆三度、保護三七度導音並最小聲部移動">Voicing <select id="chVoiceStyle"><option value="auto" selected>🎹 自動開放＋Shell</option><option value="open">🌊 開放十度</option><option value="shell">✨ 爵士 Shell</option><option value="close">🎼 緊密中音區</option></select></label>
     </div>
     <div class="arrset">
       <label title="Cadd9 嘅 D、Fmaj7 嘅 E、Dm9 嘅 E… 都彈出嚟（唔開就淨係彈三和弦 + 7 度，比較清）"><input type="checkbox" id="chColor"> 伴奏彈埋色彩音（9・11・13）</label>
       <label title="喺小節線換嘅和弦，伴奏提早半拍入（off beat 搶拍）；和弦名照寫喺拍頭"><input type="checkbox" id="chAnt"> 搶拍：換和弦提早半拍</label>
       <label title="旋律長音 / 休止 ≥ 2 拍嗰度，加一句固定形狀嘅小句（8 分–8 分–4 分，由高至低行和弦音）；同一句套落每粒和弦（copy & paste），即興都似設計好"><input type="checkbox" id="chFill"> 🔁 空位加小句（同一句套落每粒和弦）</label>
+      <label title="v34 換和弦自動鬆踏板：試聽、播放同匯出音頻清澈有共鳴又唔會疊渾下一個和弦"><input type="checkbox" id="chSmartPedal" checked> 🦶 智能換踏板</label>
+      <button type="button" class="btn" id="chV2VoiceAuditBtn" title="檢查本曲與轉位／半減七壓力測試：低音渾濁、旋律撞半音、缺三度音與聲部平滑度">🧪 Voicing 體檢</button>
     </div>
+    <div class="vo2-audit-box" id="chV2VoiceAuditBox" hidden></div>
     <div class="chsegbox"><b>分段伴奏型</b> <span class="muted">（例如主歌抒情、副歌激昂；冇寫嘅小節用「全首」嗰個）</span>
       <div id="chSegs"></div>
       <div class="row"><button class="btn" id="chSegAdd">＋ 加一段</button><button class="btn" id="chSegAuto" title="按旋律高低同密度：每 4 小節一段，旋律最高嗰幾段（通常係副歌）用激昂伴奏，其他用抒情伴奏，最尾一小節長音">🪄 自動分段（主歌抒情、副歌激昂）</button><button class="btn" id="chSegClr">清除分段</button></div></div>
@@ -6553,6 +6589,7 @@ const ChordUI=(()=>{
     $('chGrid').querySelectorAll('.chbn').forEach((el,b)=>{ el.classList.add('go'); el.title=`由第 ${b+1} 小節開始試聽`; el.onclick=()=>{ $('chFrom').value=b+1; playSpan(b*I.B, endQ()); }; });
     const cks=evs.map(check), bad=cks.filter(c=>c.miss.length).length, col=cks.filter(c=>!c.miss.length&&c.col.length).length;
     $('chStat').textContent=evs.length?`${evs.length} 粒和弦${bad?`，⚠ ${bad} 粒唔夾重拍音（紅色）`:'，全部夾重拍音 ✓'}${col?`，${col} 粒用重拍色彩音（橙色）`:''}`:'未有和弦';
+    if(window.BeautifyV2) BeautifyV2.onGridRender();
   }
 
   /* ---- 揀和弦（某一拍）---- */
@@ -6603,6 +6640,7 @@ const ChordUI=(()=>{
       <select id="chQ">${qOpts(e&&e.suf)}</select><select id="chBs"></select><button class="btn primary" id="chUse">用</button></div>
       <div class="row"><label class="muted"><input type="checkbox" id="chNext" ${CH.autoNext!==false?'checked':''}> 揀完自動跳去下一格（AI 會再估下一粒）</label><button class="btn" id="chPv">▶ 聽呢兩小節</button></div>`;
     const pop=$('chPop'); pop.innerHTML=h; pop.hidden=false;
+    if(window.BeautifyV2) BeautifyV2.onPickOpen(q, pop);
     const fillBass=()=>{ const r=+$('chR').value, suf=$('chQ').value; const tones=Harm.coreOf(r,suf), other=[...Array(12).keys()].map(i=>mod(r+i,12)).filter(pc=>!tones.includes(pc));
       $('chBs').innerHTML=`<optgroup label="轉位（和弦音）">`+tones.map(pc=>`<option value="${pc}">${pc===r?'原位（低音 '+nm(sp.root(pc,key.fifths))+'）':'低音 '+nm(sp.root(pc,key.fifths))+'（轉位）'}</option>`).join('')
         +`</optgroup><optgroup label="其他低音（例如 A/G、F/G）">`+other.map(pc=>`<option value="${pc}">低音 ${nm(sp.rel(sp.root(r,key.fifths),pc-r,pc))}</option>`).join('')+`</optgroup>`; };
@@ -6620,8 +6658,14 @@ const ChordUI=(()=>{
     $('chPv').onclick=()=>playSpan(Math.max(0,bar*I.B-I.B), (bar+1)*I.B);
     const aiBox=$('chAIopts');
     const fillAI=async()=>{ try{ const prev=events().filter(x=>x.q0<q-1e-6); const dist=await ChordAI.next(prev, aiStyle());
-        const top=[...dist.keys()].sort((a,b)=>dist[b]-dist[a]).slice(0,40); const seen=new Set(), out=[];
-        for(const t of top){ const c=ChordAI.chordOf(t); if(!c) continue; const k=c.root+'|'+c.suf; if(seen.has(k)) continue; seen.add(k); out.push({...c, bass:c.root, p:dist[t]}); if(out.length>=10) break; }
+        let out=[];
+        if(window.StyleBrain && StyleBrain.rankAiCandidatesForSpan){
+          const prevE=prev[prev.length-1]; const prevSt=prevE&&prevE.st?{...prevE.st, _bar:prevE.bar}:null;
+          const spObj={...span, must:mf.must, ns:Harm.notesIn(CH.ctx.mel, span.q0, span.q1, I.B)};
+          out=StyleBrain.rankAiCandidatesForSpan(dist, spObj, prevSt, CH.ctx, CH.ctx.allow, 10);
+        }
+        if(!out.length){ const top=[...dist.keys()].sort((a,b)=>dist[b]-dist[a]).slice(0,40); const seen=new Set();
+          for(const t of top){ const c=ChordAI.chordOf(t); if(!c) continue; const k=c.root+'|'+c.suf; if(seen.has(k)) continue; seen.add(k); out.push({...c, bass:c.root, p:dist[t]}); if(out.length>=10) break; } }
         aiBox.innerHTML=out.map(c=>btn(c, (c.p*100).toFixed(c.p<0.1?1:0)+'%')).join('')||'<span class="muted">AI 冇建議</span>';
         aiBox.querySelectorAll('.chopt').forEach(b=>b.onclick=()=>{ const [r,s,bs]=b.dataset.c.split('|'); choose({root:+r,suf:s,bass:+bs}); }); }
       catch(err){ aiBox.innerHTML='<span class="muted">AI 用唔到：'+esc(err.message)+'</span>'; } };
@@ -6897,8 +6941,10 @@ const ChordUI=(()=>{
     segRender(); $('chMsg').textContent=`全首用「${Harm.PATTERNS[lyr].zh}」；旋律最高嗰 ${CH.segs.length-1} 段（多數係副歌）用「${Harm.PATTERNS[hot].zh}」；最尾一小節長音。可以逐段改。`; }
   function hl(q){ document.querySelectorAll('.chbar.play').forEach(x=>x.classList.remove('play')); if(q<0){ if(!CH.kbEdit && kb){ kb.marks=new Map(); kb.draw(); } return; } kbFollow(q); const b=Math.floor(q/I.B); const el=$('chGrid').children[b]; if(el) el.classList.add('play'); }
   function spanNotes(a, b){ const pat=$('chPat').value==='none'&&!CH.segs.length?'hold':$('chPat').value;
+    let acc=accNotes(pat);
+    if(window.VoicingV2 && VoicingV2.applyPreviewPedal) acc=VoicingV2.applyPreviewPedal(acc, events(), bar=>patAt(bar,pat), I.B);
     const ns=I.notes.filter(n=>n.qe>a && n.qs<b).map(n=>({pitch:n.pitch, qs:Math.max(a,n.qs), qe:Math.min(b,n.qe), vel:90}))
-      .concat(accNotes(pat).filter(n=>n.qe>a && n.qs<b).map(n=>({...n, qs:Math.max(a,n.qs), qe:Math.min(b,n.qe)})));
+      .concat(acc.filter(n=>n.qe>a && n.qs<b).map(n=>({...n, qs:Math.max(a,n.qs), qe:Math.min(b,n.qe)})));
     { const bpm=+$('bpm').value||I.bpm, spq=60/bpm; rollMark(ns.filter(n=>n.orn==='arpeggio')).forEach((off,n)=>{ n.qs+=off/spq; }); }
     return ns; }
   function playSpan(a, b){ const ns=spanNotes(a,b); if(ns.length){ CH.playNs=ns; Preview.play(ns, +$('bpm').value||I.bpm, hl); } }
@@ -6962,6 +7008,7 @@ const ChordUI=(()=>{
       if(pat!=='none'||CH.segs.length){ const acc=markRoll(accNotes(pat).map(n=>({id:Core.nextId(), pitch:n.pitch, s:Math.round(n.qs*4), e:Math.max(Math.round(n.qs*4)+1, Math.round(n.qe*4)), vel:n.vel||70, orn:n.orn})));
         if(cel){ const pt=mkPart('cello'); pt.notes=acc; (a.parts=a.parts||[]).push(pt); m2+=' 加咗一行大提琴伴奏。'; }
         else if(place==='lh'){ a.lh=acc; m2+=' 左手寫咗伴奏。'; } else { const pt=mkPart('piano2'); pt.label='伴奏'; pt.short='伴'; pt.clef='bass'; pt.notes=acc; (a.parts=a.parts||[]).push(pt); m2+=' 伴奏加咗做獨立一行。'; } }
+      if(!cel && window.VoicingV2 && VoicingV2.isSmartPedalEnabled && VoicingV2.isSmartPedalEnabled()){ const peds=VoicingV2.buildSmartPedal(evs, bar=>patAt(bar,pat), B); if(peds.length){ a.pedal=peds.map(p=>({down:Math.round(p.startQ*4), up:Math.round(p.endQ*4)})); S.pedal=peds.map(p=>({start:p.startQ*60/a.bpm, end:p.endQ*60/a.bpm})); } }
       CH.segs=segKeep; Ed.changed(); $('chMsg').textContent=m2; $('chDlg').hidden=true; $('chPop').hidden=true; flashT(m2+'（唔啱可以撳編輯譜「↶ 復原」）'); return; }
     let tracks=CH.backup.tracks.map(t=>({...t, notes:t.notes.map(n=>({...n}))}));
     let msg='和弦名已經寫上樂譜，原本嘅音一粒都冇郁。';
@@ -6976,6 +7023,7 @@ const ChordUI=(()=>{
         else { tracks.push({name:'Accompaniment', zh:'伴奏', program:0, role:'staff', isAcc:true, notes:acc}); msg='呢份譜分唔到左右手，所以伴奏加咗做獨立一行，原譜冇郁。'; }
       } else { tracks.push({name:'Accompaniment', zh:'伴奏', program:0, role:'staff', isAcc:true, notes:acc}); msg='和弦名已經寫上，伴奏加咗做獨立一行「伴奏」，原譜一粒音都冇郁。'; }
     }
+    if(!cel && (pat!=='none'||CH.segs.length) && window.VoicingV2 && VoicingV2.isSmartPedalEnabled && VoicingV2.isSmartPedalEnabled()){ const peds=VoicingV2.buildSmartPedal(evs, bar=>patAt(bar,pat), B); if(peds.length) S.pedal=peds.map(p=>({start:S.an.tOf(p.startQ), end:S.an.tOf(p.endQ)})); }
     CH.segs=segKeep; S.chordOverride=per; S.chordB=B;
     loadTracks(tracks, true);
     $('chMsg').textContent=msg; $('chDlg').hidden=true; $('chPop').hidden=true;
@@ -7031,7 +7079,7 @@ const ChordUI=(()=>{
   $('chLearn').onclick=learnNow; $('chLibMgr').onclick=()=>{ const b=$('chLibBox'); b.hidden=!b.hidden; libRender(); }; $('chUseLib').onchange=()=>{ libCache=null; };
   $('chCello').onclick=()=>{ if(!CH.pts.length){ if($('chPreset').value!=='triad') $('chPreset').value='triad'; auto(); } $('chPlace').value='cello'; apply(); };
   $('chAIFile').onchange=async()=>{ const f=$('chAIFile').files[0]; if(!f) return; try{ await ChordAI.load(m=>{ $('chMsg').textContent=m; }, f); $('chAIFileL').hidden=true; $('chMsg').textContent='AI 模型載入咗。'; }catch(e){ $('chMsg').textContent='模型載入唔到：'+e.message; } };
-  return {open, get state(){ return CH; }, auto, aiFill, events:()=>events(), info:()=>I, _kb:{tap:m=>kbTap(m), cands:(ps,q)=>kbCands(ps,q), identify}};
+  return {open, get state(){ return CH; }, auto, aiFill, events:(p)=>events(p), info:()=>I, render, prep, keyAt, cName, slotQ, setAt, playSpan, openPick, spanNotes, endQ, hl, ptsSig, bzLogRender, _kb:{tap:m=>kbTap(m), cands:(ps,q)=>kbCands(ps,q), identify}};
 })();
 
 /* ===================== 🎸 和弦分析（似 Chord AI）===================== */
@@ -8362,6 +8410,24 @@ const Jianpu=(()=>{
 
   return {open, fillSelects, layoutPDF, tokenizeLyrics, midiToJp, pieceToTokens, getPrefs, setPrefs};
 })();
+// 將主程式核心狀態與工具同步掛載到 window，確保所有外掛 js/*.js 模組 100% 穩定讀取
+window.$ = $;
+window.S = S;
+window.audioEl = audioEl;
+window.Core = Core;
+window.Hum = Hum;
+window.Jianpu = Jianpu;
+window.KeyMap = KeyMap;
+window.Live = Live;
+window.Ed = Ed;
+window.AudioUnlock = AudioUnlock;
+window.Arranger = Arranger;
+window.Harm = Harm;
+window.Beau = Beau;
+window.ChordUI = ChordUI;
+window.Preview = Preview;
+window.ChordAI = ChordAI;
+Object.defineProperty(window, 'sampler', { get(){ return sampler; }, configurable: true });
 
 </script>
 <script src="js/practice.js"></script>
@@ -8371,6 +8437,10 @@ const Jianpu=(()=>{
 <script src="js/masterclass.js"></script>
 <script src="js/mv_studio.js"></script>
 <script src="js/lib_search.js"></script>
+<script src="js/harmony_v2.js"></script>
+<script src="js/voicing_v2.js"></script>
+<script src="js/beautify_v2.js"></script>
+<script src="js/style_brain.js"></script>
 <script src="js/guide.js"></script>
 </body>
 </html>

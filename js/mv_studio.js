@@ -134,19 +134,19 @@ window.MvStudio = (() => {
 
   /* ==================== 1. 準備時間軸資料（音符、小節線、簡譜卡拉 OK 句） ==================== */
   function getBeatTimeFn(audioSrc) {
-    const bpm = (window.S && S.arr && S.arr.bpm) || 100;
+    const bpm = ((typeof S !== 'undefined' && S) && S.arr && S.arr.bpm) || 100;
     const spq = 60 / bpm;
     if (audioSrc === 'original' && window.Masterclass && Masterclass.hasAlignMap()) {
       return q => Masterclass.timeOfQ(q);
     }
-    if (audioSrc === 'original' && window.S && S.an && typeof S.an.tOf === 'function') {
+    if (audioSrc === 'original' && (typeof S !== 'undefined' && S) && S.an && typeof S.an.tOf === 'function') {
       return q => Math.max(0, S.an.tOf(q));
     }
     return q => q * spq;
   }
 
   function buildTimelineData() {
-    if (!window.S || !S.arr) return false;
+    if ((typeof S === 'undefined' || !S || !S.arr)) return false;
     const V = S.arr;
     const B = V.B || 4;
     const totalBars = V.totalBars || 1;
@@ -908,7 +908,7 @@ window.MvStudio = (() => {
 
     // 6. 頂部標題與演奏者浮水印
     const padX = Math.round(W * 0.035);
-    const titleStr = st.watermarkTitle || (window.S && S.title) || '未命名';
+    const titleStr = st.watermarkTitle || ((typeof S !== 'undefined' && S) && S.title) || '未命名';
     const authorStr = st.watermarkAuthor || '';
     ctx.save();
     ctx.textBaseline = 'middle';
@@ -1161,7 +1161,7 @@ window.MvStudio = (() => {
       if ($v('mvResultBox')) $v('mvResultBox').hidden = false;
       if ($v('mvDownloadBtn')) {
         $v('mvDownloadBtn').onclick = () => {
-          const slug = (st.watermarkTitle || (window.S && S.title) || 'piano_mv').replace(/[\\/:*?"<>|]/g, '_');
+          const slug = (st.watermarkTitle || ((typeof S !== 'undefined' && S) && S.title) || 'piano_mv').replace(/[\\/:*?"<>|]/g, '_');
           const a = document.createElement('a');
           a.href = st.recordUrl;
           a.download = `${slug}_${st.aspect === '9:16' ? '9x16' : '16x9'}.${bestFmt.ext}`;
@@ -1347,12 +1347,12 @@ window.MvStudio = (() => {
   }
 
   function open() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先打開一份樂譜（匯入 MIDI／MusicXML、上載扒譜或撳「示範」），再製作演奏 MV！');
       return;
     }
     buildUI();
-    if (window.S.playing && typeof pause === 'function') pause();
+    if (typeof S !== 'undefined' && S && S.playing && typeof pause === 'function') pause();
     st.open = true;
     const maxB = S.arr.totalBars || 1;
     st.fromBar = 1;

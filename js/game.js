@@ -114,7 +114,7 @@ window.PianoGame = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const esc = s => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const isBlackPitch = p => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
-  const noteName = p => (typeof Core !== 'undefined' && window.S && S.arr) ? Core.noteLabel(p, S.arr.key.fifths) : ('MIDI ' + p);
+  const noteName = p => (typeof Core !== 'undefined' && (typeof S !== 'undefined' && S) && S.arr) ? Core.noteLabel(p, S.arr.key.fifths) : ('MIDI ' + p);
 
   /* ==================== 1. 本地排行榜（localStorage 按歌名＋難度） ==================== */
   function loadLeaderboard() {
@@ -206,7 +206,7 @@ window.PianoGame = (() => {
 
   /* ==================== 3. 由現有樂譜建立譜面（支援 Lv1–Lv5 切換） ==================== */
   function getArrangementForLevel(lv) {
-    if (!window.S || !S.arr) return null;
+    if ((typeof S === 'undefined' || !S || !S.arr)) return null;
     if (lv === S.level || S.scratch || !S.raw || !S.an || typeof Core === 'undefined') {
       return S.arr;
     }
@@ -227,7 +227,7 @@ window.PianoGame = (() => {
     const arr = getArrangementForLevel(st.level);
     if (!arr) return false;
 
-    st.songTitle = (window.S && S.title) || '未命名';
+    st.songTitle = ((typeof S !== 'undefined' && S) && S.title) || '未命名';
     st.bpm = arr.bpm || 100;
     const spq = 60 / st.bpm;
 
@@ -630,7 +630,7 @@ window.PianoGame = (() => {
     st.songTime += dt * st.curSpeed;
 
     // 觸發伴奏手自動播放（及可選導引音）
-    if (window.sampler) {
+    if (typeof sampler !== 'undefined' && sampler) {
       for (const a of st.accomp) {
         if (!a.played && a.t <= st.songTime) {
           a.played = true;
@@ -1142,7 +1142,7 @@ window.PianoGame = (() => {
     clearCountdown();
     st.phase = 'paused';
     if (typeof Live !== 'undefined') Live.allOff();
-    if (window.sampler) try { sampler.releaseAll(); } catch (e) {}
+    if (typeof sampler !== 'undefined' && sampler) try { sampler.releaseAll(); } catch (e) {}
     if ($g('gmPauseModal')) $g('gmPauseModal').hidden = false;
   }
 
@@ -1157,7 +1157,7 @@ window.PianoGame = (() => {
     clearCountdown();
     st.phase = 'lobby';
     if (typeof Live !== 'undefined') Live.allOff();
-    if (window.sampler) try { sampler.releaseAll(); } catch (e) {}
+    if (typeof sampler !== 'undefined' && sampler) try { sampler.releaseAll(); } catch (e) {}
     if ($g('gmPauseModal')) $g('gmPauseModal').hidden = true;
     if ($g('gmResult')) $g('gmResult').hidden = true;
     if ($g('gmLobby')) $g('gmLobby').hidden = false;
@@ -1168,7 +1168,7 @@ window.PianoGame = (() => {
     clearCountdown();
     st.phase = 'result';
     if (typeof Live !== 'undefined') Live.allOff();
-    if (window.sampler) try { sampler.releaseAll(); } catch (e) {}
+    if (typeof sampler !== 'undefined' && sampler) try { sampler.releaseAll(); } catch (e) {}
 
     const acc = calcAccuracy();
     const { grade, funnyTitle } = computeGradeAndTitle(acc, !isSurvivalKO, st.mode, st.maxCombo, st.notes.length);
@@ -1724,12 +1724,12 @@ window.PianoGame = (() => {
   }
 
   function syncLobbyUI() {
-    st.songTitle = (window.S && S.title) || '未命名';
+    st.songTitle = ((typeof S !== 'undefined' && S) && S.title) || '未命名';
     if ($g('gmLobbyTitle')) $g('gmLobbyTitle').textContent = `${st.songTitle} — 鋼琴瀑布流遊戲`;
     if ($g('gmSongName')) $g('gmSongName').textContent = `🎮 ${st.songTitle}`;
     if ($g('gmLevelSel')) {
       $g('gmLevelSel').value = String(st.level);
-      $g('gmLevelSel').disabled = !!(window.S && (S.scratch || !S.raw));
+      $g('gmLevelSel').disabled = !!((typeof S !== 'undefined' && S) && (S.scratch || !S.raw));
     }
     if ($g('gmHandSel')) $g('gmHandSel').value = st.hand;
     if ($g('gmSpeedSel')) {
@@ -1742,19 +1742,19 @@ window.PianoGame = (() => {
 
   /* ==================== 12. 開關與徹底資源清理（零洩漏） ==================== */
   function open() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先打開一份樂譜（匯入 MIDI／MusicXML、上載音頻扒譜，或者撳頂部「示範」），再進入遊戲模式！');
       return;
     }
     buildUI();
 
     // 先暫停主畫面或其他模式，避免雙重出聲或資源爭搶
-    if (window.S.playing && typeof pause === 'function') pause();
+    if (typeof S !== 'undefined' && S && S.playing && typeof pause === 'function') pause();
     if (window.Practice && Practice.active) Practice.close();
     if (window.Follower && Follower.active) Follower.close();
-    if (window.S.editing && typeof Ed !== 'undefined') Ed.stop();
+    if (typeof S !== 'undefined' && S && S.editing && typeof Ed !== 'undefined') Ed.stop();
 
-    st.level = (window.S && S.level) || 3;
+    st.level = ((typeof S !== 'undefined' && S) && S.level) || 3;
     st.open = true;
     st.phase = 'lobby';
     const ov = $g('gameOverlay');
@@ -1792,7 +1792,7 @@ window.PianoGame = (() => {
     st.rings = [];
     st.popups = [];
     if (typeof Live !== 'undefined') Live.allOff();
-    if (window.sampler) try { sampler.releaseAll(); } catch (e) {}
+    if (typeof sampler !== 'undefined' && sampler) try { sampler.releaseAll(); } catch (e) {}
 
     const ov = $g('gameOverlay');
     if (ov) ov.hidden = true;

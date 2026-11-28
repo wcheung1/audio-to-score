@@ -80,12 +80,12 @@ window.Masterclass = (() => {
 
   /* ==================== 1. S.alignMap 時間 ↔ 拍點雙向映射 ==================== */
   function hasAlignMap() {
-    return !!(window.S && S.alignMap && Array.isArray(S.alignMap.beats) && S.alignMap.beats.length >= 2);
+    return !!((typeof S !== 'undefined' && S) && S.alignMap && Array.isArray(S.alignMap.beats) && S.alignMap.beats.length >= 2);
   }
 
   function timeOfQ(q) {
     if (!hasAlignMap()) {
-      return (window.S && S.an && S.an.tOf) ? S.an.tOf(q) : (q * 60 / ((window.S && S.arr && S.arr.bpm) || 100));
+      return ((typeof S !== 'undefined' && S) && S.an && S.an.tOf) ? S.an.tOf(q) : (q * 60 / (((typeof S !== 'undefined' && S) && S.arr && S.arr.bpm) || 100));
     }
     const bs = S.alignMap.beats;
     const last = bs.length - 1;
@@ -104,7 +104,7 @@ window.Masterclass = (() => {
 
   function qOfTime(t) {
     if (!hasAlignMap()) {
-      return (window.S && S.an && S.an.qOf) ? S.an.qOf(t) : (t * ((window.S && S.arr && S.arr.bpm) || 100) / 60);
+      return ((typeof S !== 'undefined' && S) && S.an && S.an.qOf) ? S.an.qOf(t) : (t * (((typeof S !== 'undefined' && S) && S.arr && S.arr.bpm) || 100) / 60);
     }
     const bs = S.alignMap.beats;
     const last = bs.length - 1;
@@ -345,7 +345,7 @@ window.Masterclass = (() => {
   }
 
   async function computeAlignmentDTW(file, onProg) {
-    if (!window.S || !S.arr) throw new Error('請先打開一份目標樂譜');
+    if ((typeof S === 'undefined' || !S || !S.arr)) throw new Error('請先打開一份目標樂譜');
     if (onProg) onProg(0.05, '解碼真實錄音檔案…');
     const ab = await decodeAny(file);
     const rec = await extractRecordingFeatures(ab, onProg);
@@ -520,7 +520,7 @@ window.Masterclass = (() => {
   }
 
   function renderAlignCharts() {
-    const am = window.S && S.alignMap;
+    const am = (typeof S !== 'undefined' && S) && S.alignMap;
     const tCanvas = $m('mcTempoCanvas');
     const dCanvas = $m('mcDynCanvas');
     const insHost = $m('mcInsights');
@@ -745,7 +745,7 @@ window.Masterclass = (() => {
 
   /* ==================== 4. 功能 B-1：MIDI 演奏無損修音引擎（純瀏覽器） ==================== */
   function collectScoreTargetNotes() {
-    if (!window.S || !S.arr) return [];
+    if ((typeof S === 'undefined' || !S || !S.arr)) return [];
     const spq = 60 / (S.arr.bpm || 100);
     const out = [];
     const add = (list, h) => {
@@ -788,7 +788,7 @@ window.Masterclass = (() => {
       notes = st.polishRecNotes.map(n => ({ ...n }));
     } else if (srcKind === 'uploaded' && st.polishUploadedNotes && st.polishUploadedNotes.length) {
       notes = st.polishUploadedNotes.map(n => ({ ...n }));
-    } else if (srcKind === 'raw' && window.S && S.raw && S.raw.length) {
+    } else if (srcKind === 'raw' && (typeof S !== 'undefined' && S) && S.raw && S.raw.length) {
       const t0 = Math.min(...S.raw.map(n => n.start));
       notes = S.raw.map(n => ({
         pitch: n.pitch,
@@ -819,7 +819,7 @@ window.Masterclass = (() => {
     const tStr = st.polishToneStr / 100;    // 0..1
 
     const maxSemitoneSnap = pStr < 0.05 ? 0 : (pStr < 0.45 ? 1 : pStr < 0.8 ? 2 : 3);
-    const spq = 60 / ((window.S && S.arr && S.arr.bpm) || 100);
+    const spq = 60 / (((typeof S !== 'undefined' && S) && S.arr && S.arr.bpm) || 100);
 
     // 估計整體時間對齊比例（處理慢練或微快演奏）
     let scale = 1.0, offset = 0;
@@ -946,7 +946,7 @@ window.Masterclass = (() => {
   function stopPolishPreview() {
     for (const t of st.polishPlayTimers) clearTimeout(t);
     st.polishPlayTimers = [];
-    if (window.sampler) try { sampler.releaseAll(); } catch (e) {}
+    if (typeof sampler !== 'undefined' && sampler) try { sampler.releaseAll(); } catch (e) {}
     for (const nd of st.polishAudNodes) {
       try { nd.dispose(); } catch (e) {}
     }
@@ -961,7 +961,7 @@ window.Masterclass = (() => {
     if (typeof AudioUnlock !== 'undefined') await AudioUnlock.start();
     if (typeof ensureSampler === 'function') await ensureSampler();
 
-    let player = window.sampler;
+    let player = (typeof sampler !== 'undefined' ? sampler : null);
     const toneRatio = isFixed ? (st.polishToneStr / 100) : 0;
 
     // 修音後試聽：加上音樂廳空間殘響 (Reverb) + 暖聲 EQ (EQ3)
@@ -1067,12 +1067,12 @@ window.Masterclass = (() => {
   async function exportPolished(fmt) {
     if (!st.polishFixedNotes.length) return;
     stopPolishPreview();
-    const slug = ((window.S && S.title) || 'performance').replace(/[\\/:*?"<>|]/g, '_');
+    const slug = (((typeof S !== 'undefined' && S) && S.title) || 'performance').replace(/[\\/:*?"<>|]/g, '_');
 
     if (fmt === 'mid') {
       if (typeof Midi === 'undefined') { alert('MIDI 模組未載入'); return; }
       const midi = new Midi();
-      midi.header.setTempo((window.S && S.arr && S.arr.bpm) || 100);
+      midi.header.setTempo(((typeof S !== 'undefined' && S) && S.arr && S.arr.bpm) || 100);
       const tr = midi.addTrack();
       tr.name = 'AI Polished Piano';
       const t0 = st.polishFixedNotes[0].t;
@@ -1622,18 +1622,18 @@ window.Masterclass = (() => {
       if (f) pickAlignFile(f);
     };
     $m('mcUseCurrentBtn').onclick = () => {
-      if (window.S && S.audioFile) pickAlignFile(S.audioFile);
+      if ((typeof S !== 'undefined' && S) && S.audioFile) pickAlignFile(S.audioFile);
     };
     $m('mcRunAlignBtn').onclick = runAlignFlow;
     $m('mcPlayAudioBtn').onclick = () => auditionAlignedBar(0);
     $m('mcClearAlignBtn').onclick = () => {
-      if (window.S) S.alignMap = null;
+      if (typeof S !== 'undefined' && S) S.alignMap = null;
       syncTopButtonState();
       renderAlignCharts();
     };
     $m('mcExportAlignBtn').onclick = () => {
       if (!hasAlignMap()) return;
-      const slug = ((window.S && S.title) || 'score').replace(/[\\/:*?"<>|]/g, '_');
+      const slug = (((typeof S !== 'undefined' && S) && S.title) || 'score').replace(/[\\/:*?"<>|]/g, '_');
       downloadBlob(new Blob([JSON.stringify(S.alignMap, null, 2)], { type: 'application/json;charset=utf-8' }), `${slug}.align.json`);
     };
     $m('mcImportAlignInput').onchange = async e => {
@@ -1646,7 +1646,7 @@ window.Masterclass = (() => {
         S.alignMap = obj;
         syncTopButtonState();
         renderAlignCharts();
-        if (window.$ && $('tstat')) $('tstat').textContent = `🎻 已匯入大師對齊表（${obj.totalBars || '?'} 小節），切換「原曲」即可精準點播！`;
+        if (typeof $ === 'function' && $('tstat')) $('tstat').textContent = `🎻 已匯入大師對齊表（${obj.totalBars || '?'} 小節），切換「原曲」即可精準點播！`;
       } catch (err) {
         alert('匯入對齊 JSON 失敗：' + (err.message || err));
       }
@@ -1744,7 +1744,7 @@ window.Masterclass = (() => {
 
   async function runAlignFlow() {
     if (st.alignBusy) return;
-    if (!window.S || !S.arr) { alert('請先打開一份參考樂譜！'); return; }
+    if ((typeof S === 'undefined' || !S || !S.arr)) { alert('請先打開一份參考樂譜！'); return; }
     const file = st.alignFile || S.audioFile;
     if (!file) { alert('請先揀選要對齊嘅原曲／名家演奏錄音！'); return; }
 
@@ -1766,7 +1766,7 @@ window.Masterclass = (() => {
       renderAlignCharts();
       if (typeof showEmpty === 'function') showEmpty(false);
       if ($m('job')) $m('job').classList.remove('show');
-      if (window.$ && $('tstat')) {
+      if (typeof $ === 'function' && $('tstat')) {
         $('tstat').textContent = `🎻 大師課對齊完成：${alignMap.totalBars} 小節已精準對應原曲（平均 ${alignMap.medianBpm} BPM），撳任何一小節即精準點播！`;
       }
     } catch (err) {
@@ -1789,8 +1789,8 @@ window.Masterclass = (() => {
     $m('mcTabAudioFix').hidden = tab !== 'audiofix';
 
     if (tab === 'align') {
-      if ($m('mcUseCurrentBtn')) $m('mcUseCurrentBtn').hidden = !(window.S && S.audioFile);
-      if (!st.alignFile && window.S && S.audioFile) pickAlignFile(S.audioFile);
+      if ($m('mcUseCurrentBtn')) $m('mcUseCurrentBtn').hidden = !((typeof S !== 'undefined' && S) && S.audioFile);
+      if (!st.alignFile && (typeof S !== 'undefined' && S) && S.audioFile) pickAlignFile(S.audioFile);
       setTimeout(renderAlignCharts, 25);
     } else if (tab === 'polish') {
       // 自動揀最有資料嘅來源
@@ -1804,12 +1804,12 @@ window.Masterclass = (() => {
         loadPolishSource(sel.value);
       }
     } else if (tab === 'audiofix') {
-      if (!st.afFile && window.S && S.audioFile) pickRealAudioFile(S.audioFile);
+      if (!st.afFile && (typeof S !== 'undefined' && S) && S.audioFile) pickRealAudioFile(S.audioFile);
     }
   }
 
   function open(tab) {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       if (tab === 'audiofix') {
         buildUI();
         $m('mcModal').hidden = false;
@@ -1832,7 +1832,7 @@ window.Masterclass = (() => {
   }
 
   function alignCurrentJobAudio() {
-    if (!window.S || !S.arr) {
+    if ((typeof S === 'undefined' || !S || !S.arr)) {
       alert('請先有一份樂譜（例如先匯入 MIDI／MusicXML 或撳「示範」），先可以將呢段錄音同樂譜做大師對齊！');
       return;
     }
