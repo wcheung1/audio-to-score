@@ -14,6 +14,7 @@ window.Practice = (() => {
     active: false,        // 陪練面板開啟中
     running: false,       // 正在跟練中
     mode: 'wait',         // 'wait' | 'tempo'
+    waitFlow: 'smart',    // 'smart'（智能容錯跟進） | 'flow'（順流不停頓） | 'strict'（嚴格死等）
     hand: 'both',         // 'both' | 'rh' | 'lh'
     speed: 1.0,
     countIn: true,        // 跟拍模式預備拍 1 小節
@@ -37,6 +38,8 @@ window.Practice = (() => {
     stepIdx: 0,           // Wait mode 目前步數
     hitInStep: new Set(), // Wait mode 目前步已彈啱嘅 pitch
     stepHadErr: false,    // Wait mode 目前步曾彈錯過
+    stepWrongCount: 0,    // 目前步連續彈錯次數
+    lookaheadTrail: [],   // 最近彈奏音高軌跡（供智能容錯自動追譜）
     lastStepAdvanceAt: 0, // 防止前一步尾音誤判成下一步錯音
     prevStepPitches: new Set(),
     waitDisplayQ: null,   // Wait mode 畫面停留位置（拍）
@@ -55,10 +58,15 @@ window.Practice = (() => {
     passWrong: 0,
     stats: { hit: 0, wrong: 0, miss: 0, streak: 0, maxStreak: 0, loops: 0 },
     eventLog: [],          // 整節陪練詳細演奏紀錄
-    passEvents: [],        // 今次輪次（單段或全曲）演奏紀錄（供 v28 五維報告）
+    passEvents: [],        // 今次輪次（單段或全曲）演奏紀錄（供 v28/v38 報告）
+    activeHitEvents: new Map(), // pitch -> 最近命中事件（供 NoteOff 計算實際保持時值 heldMs）
+    pedalEvents: [],       // 整節 MIDI CC64 延音踏板紀錄
+    passPedalEvents: [],   // 今次輪次 MIDI CC64 延音踏板紀錄
+    pedalDown: false,
     passStartAt: 0,
     passSkips: 0,
     lastPassSnapshot: null,
+    oneTakeExam: null,     // v42 模擬考場一 Take 過狀態：{ goalMode:'abrsm'|'comp', autoPdf:true }
 
     // 預備拍狀態
     countingIn: false,
@@ -90,6 +98,8 @@ window.Practice = (() => {
   const $p = id => document.getElementById(id);
   const esc = s => String(s || '').replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
   const noteName = p => (typeof Core !== 'undefined' && S.arr) ? Core.noteLabel(p, S.arr.key.fifths) : ('MIDI ' + p);
+  const effQ = q => (typeof window.swingQ === 'function') ? window.swingQ(q) : q;
+  const activeSwing = () => (S && S.arr && S.arr.swing && !(S.arr.meter && S.arr.meter.beatType === 8)) ? S.arr.swing : 0;
 
   /* ==================== 1. 建立 UI ==================== */
   function buildUI() {
@@ -101,6 +111,10 @@ window.Practice = (() => {
     const spdOptions = SPEED_OPTS.map(v => `<option value="${v}" ${v === 1 ? 'selected' : ''}>${Math.round(v * 100)}%</option>`).join('');
 
     host.innerHTML = `
+      <div class="pr-onetake-banner" id="prOneTakeBanner" hidden>
+        <span id="prOneTakeTxt">🎭 模擬考場「一 Take 過」驗收進行中 · 嚴格原速 100% · 不設逐音等待與重彈提示 · 完場直接出正式評分紙 PDF</span>
+        <button type="button" class="pr-btn danger" id="prOneTakeAbortBtn">✕ 結束考場模擬</button>
+      </div>
       <div class="pr-row">
         <div class="pr-grp">
           <button type="button" class="pr-btn primary" id="prStart" title="開始 / 暫停陪練（快捷鍵 Space）">▶ 開始陪練</button>
@@ -125,7 +139,17 @@ window.Practice = (() => {
           </label>
           <label id="prCountInWrap" title="跟拍開始前先打 1 小節預備拍"><input type="checkbox" id="prCountIn" checked> 預備拍</label>
           <label id="prMetroWrap" title="跟拍陪練開啟節拍器"><input type="checkbox" id="prMetro" checked> 節拍器</label>
+          <label id="prWaitFlowWrap" title="逐音跟練錯音處理：智能跟進（繼續彈後面 2 粒即自動追上，唔會棘死）、順流不停頓（彈中下一粒即推進）、嚴格死等（必須彈啱先跳）">錯音處理
+            <select id="prWaitFlow">
+              <option value="smart" selected>🧠 智能跟進（唔卡死）</option>
+              <option value="flow">🌊 順流不停頓</option>
+              <option value="strict">🔒 嚴格死等</option>
+            </select>
+          </label>
+          <button type="button" class="pr-btn" id="prPrevStep" title="退回上一粒音重練（快捷鍵 ←）">◀ 上一音</button>
+          <button type="button" class="pr-btn" id="prSkipStep" title="跳過目前呢粒音（標記漏彈並前進，快捷鍵 →）">⏭ 跳過</button>
           <label id="prGuideWrap" title="跟拍時細聲保留原譜引導音（唔開就靜音你練緊嗰隻手）"><input type="checkbox" id="prGuide"> 提示音</label>
+          <span class="pr-badge ok" id="prSwingBadge" hidden title="已偵測 Swing 搖擺曲目：陪練節拍與評測會自動以長–短搖擺拍點判定，唔會誤判拖拍！">🎷 Swing 67%</span>
         </div>
         <span style="flex:1"></span>
         <button type="button" class="pr-btn danger" id="prClose" title="退出陪練模式">✕ 退出陪練</button>
@@ -186,6 +210,14 @@ window.Practice = (() => {
     $p('prStart').onclick = () => st.running ? stopRun(false) : startRun();
     $p('prRestart').onclick = () => restartRun();
     $p('prClose').onclick = () => close();
+    if ($p('prOneTakeAbortBtn')) {
+      $p('prOneTakeAbortBtn').onclick = () => {
+        st.oneTakeExam = null;
+        syncOneTakeUI();
+        stopRun(false);
+        setFeedback('已退出模擬考場一 Take 過模式，恢復日常陪練。', 'info');
+      };
+    }
 
     $p('prMode').onchange = e => {
       const was = st.running;
@@ -195,6 +227,18 @@ window.Practice = (() => {
       rebuildTargets();
       if (was) startRun();
     };
+    $p('prWaitFlow').onchange = e => {
+      st.waitFlow = e.target.value;
+      st.lookaheadTrail = [];
+      const tip = st.waitFlow === 'smart'
+        ? '🧠 智能跟進已啟用：彈錯標紅後，繼續彈後面嘅音會自動追譜唔會棘死'
+        : st.waitFlow === 'flow'
+          ? '🌊 順流不停頓已啟用：彈錯後只要彈中下一粒即刻向前推進'
+          : '🔒 嚴格死等模式：必須彈啱目前每粒音先跳（亦可手動按 ⏭ 跳過）';
+      setFeedback(tip, 'info');
+    };
+    $p('prPrevStep').onclick = () => stepPrevWait();
+    $p('prSkipStep').onclick = () => skipCurrentWaitStep(true);
     $p('prHand').onchange = e => {
       const was = st.running;
       if (was) stopRun(false);
@@ -272,11 +316,13 @@ window.Practice = (() => {
       st.stats = { hit: 0, wrong: 0, miss: 0, streak: 0, maxStreak: 0, loops: 0 };
       st.eventLog = [];
       st.passEvents = [];
+      st.pedalEvents = [];
+      st.passPedalEvents = [];
+      st.activeHitEvents.clear();
       st.passSkips = 0;
       st.lastPassSnapshot = null;
-      st.passEvents = [];
-      st.passSkips = 0;
-      st.lastPassSnapshot = null;
+      st.lookaheadTrail = [];
+      st.stepWrongCount = 0;
       paintScoreMarks();
       updateStatsUI();
       renderWeakBars();
@@ -296,11 +342,23 @@ window.Practice = (() => {
     updateKbBaseUI();
   }
 
+  function syncSwingUI() {
+    const b = $p('prSwingBadge');
+    if (!b) return;
+    const sw = activeSwing();
+    b.hidden = !sw;
+    if (sw) b.textContent = `🎷 Swing ${Math.round(sw * 100)}%（搖擺判定）`;
+  }
+
   function syncModeUI() {
+    syncSwingUI();
     const isTempo = st.mode === 'tempo';
     if ($p('prCountInWrap')) $p('prCountInWrap').hidden = !isTempo;
     if ($p('prMetroWrap')) $p('prMetroWrap').hidden = !isTempo;
     if ($p('prGuideWrap')) $p('prGuideWrap').hidden = !isTempo;
+    if ($p('prWaitFlowWrap')) $p('prWaitFlowWrap').hidden = isTempo;
+    if ($p('prPrevStep')) $p('prPrevStep').hidden = isTempo;
+    if ($p('prSkipStep')) $p('prSkipStep').hidden = isTempo;
   }
 
   function updateKbBaseUI() {
@@ -413,20 +471,21 @@ window.Practice = (() => {
       const q = n.s / 4, e = n.e / 4;
       if (q < qMin || q >= qMax) continue;
       const bar = Math.floor(q / B + EPS);
-      const item = { id: n.id, pitch: n.pitch, hand: 'RH', q, e, bar, vel: n.vel || 75, finger: n.finger || null };
+      const item = { id: n.id, pitch: n.pitch, hand: 'RH', q, e, bar, vel: n.vel || 75, finger: n.finger || null, stacc: !!n.stacc, orn: n.orn || null };
       if (wantRH) targetRaw.push(item); else accompRaw.push(item);
     }
     for (const n of lh) {
       const q = n.s / 4, e = n.e / 4;
       if (q < qMin || q >= qMax) continue;
       const bar = Math.floor(q / B + EPS);
-      const item = { id: n.id, pitch: n.pitch, hand: 'LH', q, e, bar, vel: n.vel || 65, finger: n.finger || null };
+      const item = { id: n.id, pitch: n.pitch, hand: 'LH', q, e, bar, vel: n.vel || 65, finger: n.finger || null, stacc: !!n.stacc, orn: n.orn || null };
       if (wantLH) targetRaw.push(item); else accompRaw.push(item);
     }
 
     targetRaw.sort((a, b) => a.q - b.q || a.pitch - b.pitch);
     accompRaw.sort((a, b) => a.q - b.q || a.pitch - b.pitch);
     st.allAccomp = accompRaw;
+    syncSwingUI();
 
     // 1. 建立 Tempo Mode 音符清單
     st.tempoNotes = targetRaw.map(n => ({ ...n, status: 'pending', dtMs: null }));
@@ -605,13 +664,12 @@ window.Practice = (() => {
         st.stepIdx = 0;
         st.noteMarks.clear();
         st.passHit = 0; st.passTotal = st.tempoNotes.length; st.passWrong = 0;
-      st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
-        st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+        st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
       } else if (!st.passStartAt) {
         st.passStartAt = performance.now();
       }
       enterWaitStep(st.stepIdx, true);
-      setFeedback('🎯 逐音跟練進行中：撳啱高亮嘅琴鍵就會自動跳去下一粒', 'info');
+      setFeedback(st.waitFlow === 'strict' ? '🔒 嚴格逐音跟練：彈啱高亮琴鍵前進（或按 → 跳過）' : '🎯 逐音跟練進行中：彈啱即推進；即使彈錯繼續彈後面亦會自動追譜唔會棘死', 'info');
     } else {
       applyPracticeMute();
       const [bA] = rangeBars();
@@ -687,7 +745,7 @@ window.Practice = (() => {
     st.hitInStep.clear();
     st.stepHadErr = false;
     st.passHit = 0; st.passWrong = 0;
-    st.passEvents = []; st.passSkips = 0; st.passStartAt = 0;
+    st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = 0;
     rebuildTargets();
     paintScoreMarks();
     if (was || st.active) startRun();
@@ -706,6 +764,8 @@ window.Practice = (() => {
     st.stepIdx = idx;
     st.hitInStep.clear();
     st.stepHadErr = false;
+    st.stepWrongCount = 0;
+    st.lookaheadTrail = [];
     const cur = st.steps[idx];
     if (!cur) return;
 
@@ -735,11 +795,11 @@ window.Practice = (() => {
     const spq = 60 / (S.arr.bpm * st.speed);
     const mids = st.allAccomp.filter(a => a.q > qFrom + 0.02 && a.q < qTo - 0.02);
     for (const a of mids) {
-      const delayMs = Math.max(10, Math.round((a.q - qFrom) * spq * 1000));
+      const delayMs = Math.max(10, Math.round((effQ(a.q) - effQ(qFrom)) * spq * 1000));
       const tid = setTimeout(() => {
         if (!st.running) return;
         try {
-          const dur = Math.max(0.12, Math.min(1.8, (a.e - a.q) * spq));
+          const dur = Math.max(0.12, Math.min(1.8, (effQ(a.e) - effQ(a.q)) * spq));
           sampler.triggerAttackRelease(Tone.Frequency(a.pitch, 'midi').toNote(), dur, undefined, Math.min(0.8, (a.vel || 62) / 127));
         } catch (e) {}
       }, delayMs);
@@ -761,12 +821,16 @@ window.Practice = (() => {
       range: [bA, bB],
       bpm: (S && S.arr && S.arr.bpm) || 100,
       B: (S && S.arr && S.arr.B) || 4,
+      swing: activeSwing(),
+      meterBeatType: (S && S.arr && S.arr.meter && S.arr.meter.beatType) || 4,
       totalBars: (S && S.arr && S.arr.totalBars) || 1,
       dyn: (S && S.arr && S.arr.dyn) ? S.arr.dyn.slice() : [],
       skips: st.passSkips || 0,
       targets: st.tempoNotes.map(n => ({
-        id: n.id, pitch: n.pitch, hand: n.hand, q: n.q, e: n.e, bar: n.bar, vel: n.vel || 75
+        id: n.id, pitch: n.pitch, hand: n.hand, q: n.q, e: n.e, bar: n.bar, vel: n.vel || 75, stacc: !!n.stacc, orn: n.orn || null
       })),
+      chords: (S && S.arr && S.arr.chords) ? S.arr.chords : [],
+      pedalEvents: st.passPedalEvents.length ? st.passPedalEvents.slice() : st.pedalEvents.slice(),
       stats: { ...st.stats, passHit: st.passHit, passWrong: st.passWrong, passTotal: st.tempoNotes.length },
       barErrors: Object.fromEntries(st.barErrors),
       events,
@@ -808,7 +872,7 @@ window.Practice = (() => {
           st.running = true;
           st.noteMarks.clear();
           st.passHit = 0; st.passWrong = 0;
-          st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+          st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
           enterWaitStep(0, true);
           updateStartBtn();
         }, 700);
@@ -818,15 +882,20 @@ window.Practice = (() => {
         const startQ = toPlayQ((bA - 1) * S.arr.B);
         for (const tn of st.tempoNotes) { tn.status = 'pending'; tn.dtMs = null; st.noteMarks.delete(tn.id); }
         st.passHit = 0; st.passWrong = 0;
-        st.passEvents = []; st.passSkips = 0; st.passStartAt = performance.now();
+        st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
         paintScoreMarks();
         seekQ(startQ);
       }
     } else {
       stopRun(true);
       setTargetPrompt(`🎉 練習完成！命中 ${st.stats.hit}、錯音 ${st.stats.wrong}、準確率 ${calcOverallAcc()}%`);
-      if (window.Assess && passSnap.events.length > 0) {
-        Assess.onPracticePassDone(passSnap, { autoOpen: st.autoReport, fromLoop: false });
+      const otMeta = st.oneTakeExam ? { ...st.oneTakeExam } : null;
+      if (otMeta) {
+        st.oneTakeExam = null;
+        syncOneTakeUI();
+      }
+      if (window.Assess && (passSnap.events.length > 0 || otMeta)) {
+        Assess.onPracticePassDone(passSnap, { autoOpen: otMeta ? true : st.autoReport, fromLoop: false, oneTakeExam: otMeta });
       }
     }
   }
@@ -851,6 +920,13 @@ window.Practice = (() => {
     if (!st.active) return;
     if (!isDown) {
       st.activeKeys.delete(pitch);
+      const activeEv = st.activeHitEvents.get(pitch);
+      if (activeEv && activeEv.tOff == null) {
+        const nowOff = performance.now();
+        activeEv.tOff = nowOff;
+        activeEv.heldMs = Math.max(15, Math.round(nowOff - activeEv.t));
+        st.activeHitEvents.delete(pitch);
+      }
       return;
     }
 
@@ -873,12 +949,246 @@ window.Practice = (() => {
     updateStatsUI();
   }
 
+  function markSkippedStepsAsMissed(fromIdx, toExclusiveIdx, now) {
+    let skippedCount = 0;
+    for (let si = fromIdx; si < toExclusiveIdx && si < st.steps.length; si++) {
+      const sp = st.steps[si];
+      let anyMissedInStep = false;
+      for (const t of sp.targets) {
+        if (si === fromIdx && st.hitInStep.has(t.pitch)) continue;
+        st.noteMarks.set(t.id, 'err');
+        st.stats.miss++;
+        st.stats.wrong++;
+        st.passWrong++;
+        anyMissedInStep = true;
+        const evMiss = { t: now, mode: 'wait', bar: sp.bar, q: t.q, hand: t.hand, target: t.pitch, targetId: t.id, expectedVel: t.vel || 75, played: null, vel: 0, ok: false, miss: true, stepIdx: si, source: 'skip' };
+        st.eventLog.push(evMiss);
+        st.passEvents.push(evMiss);
+      }
+      if (anyMissedInStep) {
+        recordBarError(sp.bar);
+        skippedCount++;
+      }
+    }
+    if (skippedCount > 0) st.passSkips += skippedCount;
+    return skippedCount;
+  }
+
+  function revokeFalseWrongEvent(trailItem) {
+    // 若上一粒其實係跳去後面小節嘅正確音，撤回剛才誤計落舊步驟嘅一次錯音紀錄，避免雙重扣分
+    if (!trailItem || !trailItem.errEv) return;
+    const ev = trailItem.errEv;
+    trailItem.errEv = null;
+    const idx1 = st.eventLog.lastIndexOf(ev);
+    if (idx1 >= 0) st.eventLog.splice(idx1, 1);
+    const idx2 = st.passEvents.lastIndexOf(ev);
+    if (idx2 >= 0) st.passEvents.splice(idx2, 1);
+    if (st.stats.wrong > 0) st.stats.wrong--;
+    if (st.passWrong > 0) st.passWrong--;
+    const curC = st.barErrors.get(ev.bar) || 0;
+    if (curC > 0) {
+      if (curC === 1) st.barErrors.delete(ev.bar);
+      else st.barErrors.set(ev.bar, curC - 1);
+      renderWeakBars();
+    }
+  }
+
+  function stepPrevWait() {
+    if (!st.active || st.mode !== 'wait' || !st.steps.length) return;
+    if (!st.running) startRun();
+    const prevIdx = Math.max(0, st.stepIdx - 1);
+    const sp = st.steps[prevIdx];
+    if (sp) {
+      for (const t of sp.targets) st.noteMarks.delete(t.id);
+    }
+    enterWaitStep(prevIdx, false);
+    setFeedback(`◀ 已退回第 ${st.steps[prevIdx].bar + 1} 小節重彈`, 'info');
+    updateStatsUI();
+  }
+
+  function skipCurrentWaitStep(manual) {
+    if (!st.active || st.mode !== 'wait' || !st.steps.length) return;
+    if (!st.running) startRun();
+    const cur = st.steps[st.stepIdx];
+    if (!cur) return;
+    const now = performance.now();
+    markSkippedStepsAsMissed(st.stepIdx, st.stepIdx + 1, now);
+    st.stats.streak = 0;
+    st.prevStepPitches = new Set(cur.targets.map(t => t.pitch));
+    st.lastStepAdvanceAt = now;
+    const nextIdx = st.stepIdx + 1;
+    if (nextIdx >= st.steps.length) {
+      paintScoreMarks();
+      updateStatsUI();
+      finishPass();
+    } else {
+      scheduleBetweenAccomp(cur.q, st.steps[nextIdx].q);
+      enterWaitStep(nextIdx, true);
+      if (manual) setFeedback(`⏭ 已跳過第 ${cur.bar + 1} 小節呢粒音（已標紅）`, 'info');
+      updateStatsUI();
+    }
+  }
+
+  function commitLookaheadRecovery(hitStepIdx, matchedNotes, now) {
+    // hitStepIdx 係最近一粒音命中嘅目標步；matchedNotes = [{ stepIdx, target, item }]
+    const firstHitStep = matchedNotes[0].stepIdx;
+    const skippedSteps = markSkippedStepsAsMissed(st.stepIdx, firstHitStep, now);
+
+    // 撤回剛才誤計做錯音嘅前導音，改記為正確命中
+    for (const mn of matchedNotes) {
+      revokeFalseWrongEvent(mn.item);
+    }
+
+    // 將先前已命中嘅步驟（例如 idxA）全部標綠並寫入紀錄
+    const preHitSteps = new Set(matchedNotes.filter(m => m.stepIdx < hitStepIdx).map(m => m.stepIdx));
+    for (const si of preHitSteps) {
+      const sp = st.steps[si];
+      const hitPitches = new Set(matchedNotes.filter(m => m.stepIdx === si).map(m => m.target.pitch));
+      for (const t of sp.targets) {
+        if (hitPitches.has(t.pitch)) {
+          st.noteMarks.set(t.id, 'ok');
+          st.stats.hit++;
+          st.passHit++;
+          st.stats.streak++;
+          if (st.stats.streak > st.stats.maxStreak) st.stats.maxStreak = st.stats.streak;
+          const mn = matchedNotes.find(m => m.stepIdx === si && m.target.pitch === t.pitch);
+          const evOk = { t: mn.item.now, mode: 'wait', bar: sp.bar, q: t.q, hand: t.hand, target: t.pitch, targetId: t.id, expectedVel: t.vel, played: mn.item.pitch, vel: mn.item.vel, ok: true, retry: false, stepIdx: si, source: mn.item.source };
+          st.eventLog.push(evOk); st.passEvents.push(evOk);
+        } else {
+          // 中間跳過嘅該步如有和弦剩音未彈，記做漏彈標紅
+          st.noteMarks.set(t.id, 'err');
+        }
+      }
+      // 順便把 idxA 與 hitStepIdx 之間如跳過 1 步（idxB == idxA + 2）嘅漏音標紅
+      if (si + 1 < hitStepIdx && !preHitSteps.has(si + 1)) {
+        markSkippedStepsAsMissed(si + 1, hitStepIdx, now);
+      }
+    }
+
+    // 處理當前剛彈中嘅 hitStepIdx
+    const targetStep = st.steps[hitStepIdx];
+    const hitNowList = matchedNotes.filter(m => m.stepIdx === hitStepIdx);
+    const curHitSet = new Set();
+    for (const mn of hitNowList) {
+      curHitSet.add(mn.target.pitch);
+      markKeyVisual(mn.target.pitch, '#10b981', 500);
+      if (mn.item.pitch !== mn.target.pitch) markKeyVisual(mn.item.pitch, '#10b981', 500);
+      st.stats.hit++;
+      st.passHit++;
+      st.stats.streak++;
+      if (st.stats.streak > st.stats.maxStreak) st.stats.maxStreak = st.stats.streak;
+      for (const t of targetStep.targets) {
+        if (t.pitch === mn.target.pitch) st.noteMarks.set(t.id, 'ok');
+      }
+      const evOk = { t: mn.item.now, tOff: null, heldMs: null, mode: 'wait', bar: targetStep.bar, q: mn.target.q, hand: mn.target.hand, target: mn.target.pitch, targetId: mn.target.id, expectedVel: mn.target.vel, stacc: !!mn.target.stacc, orn: mn.target.orn || null, played: mn.item.pitch, vel: mn.item.vel, ok: true, retry: false, stepIdx: hitStepIdx, source: mn.item.source };
+      st.eventLog.push(evOk); st.passEvents.push(evOk); st.activeHitEvents.set(mn.item.pitch, evOk);
+    }
+
+    const allDone = targetStep.targets.every(t => curHitSet.has(t.pitch));
+    const skippedBarsTxt = `第 ${targetStep.bar + 1} 小節`;
+    if (allDone) {
+      st.prevStepPitches = new Set(targetStep.targets.map(t => t.pitch));
+      st.lastStepAdvanceAt = now;
+      const nextIdx = hitStepIdx + 1;
+      if (nextIdx >= st.steps.length) {
+        paintScoreMarks();
+        finishPass();
+      } else {
+        scheduleBetweenAccomp(targetStep.q, st.steps[nextIdx].q);
+        enterWaitStep(nextIdx, true);
+        setFeedback(`↪ 已跳過 ${skippedSteps} 步並自動追去${skippedBarsTxt}（漏音已標紅）`, 'info');
+      }
+    } else {
+      // 該步係多音和弦，已彈中部分音，停喺該步等其餘音（同時唔再被舊音棘死！）
+      enterWaitStep(hitStepIdx, true);
+      for (const p of curHitSet) st.hitInStep.add(p);
+      for (const t of targetStep.targets) {
+        if (curHitSet.has(t.pitch)) st.noteMarks.set(t.id, 'ok');
+      }
+      const rem = targetStep.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join('、');
+      setFeedback(`↪ 自動追去${skippedBarsTxt}！仲爭：${rem}`, 'info');
+      updateWaitPrompt();
+      paintScoreMarks();
+    }
+  }
+
+  function tryLookaheadRecover(pitch, velocity, source, now) {
+    if (st.waitFlow === 'strict') return false;
+    const curItem = { pitch, vel: velocity, source, now, errEv: null };
+    const maxLook = Math.min(st.steps.length - 1, st.stepIdx + 24);
+    if (maxLook <= st.stepIdx) return false;
+
+    // 清理超過 3.5 秒嘅舊前瞻軌跡
+    st.lookaheadTrail = st.lookaheadTrail.filter(x => now - x.now <= 3500).slice(-7);
+
+    // 1. 「🌊 順流不停頓」模式：單粒命中緊接下一步（stepIdx + 1），即刻向前推進！
+    if (st.waitFlow === 'flow') {
+      const nextStep = st.steps[st.stepIdx + 1];
+      if (nextStep) {
+        const hitNext = nextStep.targets.find(t => pitchMatches(pitch, t.pitch));
+        if (hitNext) {
+          commitLookaheadRecovery(st.stepIdx + 1, [{ stepIdx: st.stepIdx + 1, target: hitNext, item: curItem }], now);
+          return true;
+        }
+      }
+    }
+
+    // 2. 前方和弦即時確認（350ms 內彈中前方某步多音和弦嘅 ≥ 2 粒不同目標音）
+    const chordMax = Math.min(st.steps.length - 1, st.stepIdx + 16);
+    const recentChord = st.lookaheadTrail.filter(x => now - x.now <= 380).concat([curItem]);
+    if (recentChord.length >= 2) {
+      for (let k = st.stepIdx + 1; k <= chordMax; k++) {
+        const sp = st.steps[k];
+        if (sp.targets.length < 2) continue;
+        const matchedMap = new Map();
+        for (const item of recentChord) {
+          const t = sp.targets.find(tt => !matchedMap.has(tt.pitch) && pitchMatches(item.pitch, tt.pitch));
+          if (t) matchedMap.set(t.pitch, { stepIdx: k, target: t, item });
+        }
+        if (matchedMap.size >= 2 && [...matchedMap.values()].some(m => m.item === curItem)) {
+          commitLookaheadRecovery(k, [...matchedMap.values()], now);
+          return true;
+        }
+      }
+    }
+
+    // 3. 2 音連續前瞻確認（最近彈嘅前一粒音命中前方 idxA，今粒音命中緊接 idxB = idxA + 1 或 idxA + 2）
+    //    由最近嘅前瞻步驟優先搜尋，避免誤跳去幾小節後重複樂句！
+    if (st.lookaheadTrail.length >= 1) {
+      const prevCandidates = st.lookaheadTrail.slice(-3).reverse();
+      for (let idxA = st.stepIdx + 1; idxA <= maxLook - 1; idxA++) {
+        const spA = st.steps[idxA];
+        for (const prevItem of prevCandidates) {
+          if (now - prevItem.now > 2800) continue;
+          const hitA = spA.targets.find(t => pitchMatches(prevItem.pitch, t.pitch));
+          if (!hitA) continue;
+          // 檢查今粒音係咪命中 idxA + 1（或者 idxA + 2，容忍中間再漏一粒快音）
+          for (let idxB = idxA + 1; idxB <= Math.min(maxLook, idxA + 2); idxB++) {
+            const spB = st.steps[idxB];
+            const hitB = spB.targets.find(t => pitchMatches(pitch, t.pitch));
+            if (hitB) {
+              commitLookaheadRecovery(idxB, [
+                { stepIdx: idxA, target: hitA, item: prevItem },
+                { stepIdx: idxB, target: hitB, item: curItem }
+              ], now);
+              return true;
+            }
+          }
+        }
+      }
+    }
+
+    return false;
+  }
+
   function handleWaitInput(pitch, velocity, source, now) {
     const cur = st.steps[st.stepIdx];
     if (!cur) return;
 
     const matchedTarget = cur.targets.find(t => !st.hitInStep.has(t.pitch) && pitchMatches(pitch, t.pitch));
     if (matchedTarget) {
+      st.lookaheadTrail = [];
+      st.stepWrongCount = 0;
       st.hitInStep.add(matchedTarget.pitch);
       markKeyVisual(matchedTarget.pitch, '#10b981', 500);
       if (pitch !== matchedTarget.pitch) markKeyVisual(pitch, '#10b981', 500);
@@ -890,8 +1200,8 @@ window.Practice = (() => {
       for (const t of cur.targets) {
         if (t.pitch === matchedTarget.pitch) st.noteMarks.set(t.id, st.stepHadErr ? 'fixed' : 'ok');
       }
-      const evOk = { t: now, mode: 'wait', bar: cur.bar, q: matchedTarget.q, hand: matchedTarget.hand, target: matchedTarget.pitch, targetId: matchedTarget.id, expectedVel: matchedTarget.vel, played: pitch, vel: velocity, ok: true, retry: st.stepHadErr, stepIdx: st.stepIdx, source };
-      st.eventLog.push(evOk); st.passEvents.push(evOk);
+      const evOk = { t: now, tOff: null, heldMs: null, mode: 'wait', bar: cur.bar, q: matchedTarget.q, hand: matchedTarget.hand, target: matchedTarget.pitch, targetId: matchedTarget.id, expectedVel: matchedTarget.vel, stacc: !!matchedTarget.stacc, orn: matchedTarget.orn || null, played: pitch, vel: velocity, ok: true, retry: st.stepHadErr, stepIdx: st.stepIdx, source };
+      st.eventLog.push(evOk); st.passEvents.push(evOk); st.activeHitEvents.set(pitch, evOk);
 
       const allDone = cur.targets.every(t => st.hitInStep.has(t.pitch));
       if (allDone) {
@@ -923,8 +1233,14 @@ window.Practice = (() => {
       return;
     }
 
-    // 彈錯音
+    // 智能容錯追譜：若你已經順住彈緊後面嘅音／後幾小節，自動標紅漏音並即時推進紅線！
+    if (tryLookaheadRecover(pitch, velocity, source, now)) {
+      return;
+    }
+
+    // 彈錯音（暫留呢粒音入前瞻軌跡，如果下一粒繼續彈中後面樂句就會自動追上並撤回誤判）
     st.stepHadErr = true;
+    st.stepWrongCount++;
     st.stats.wrong++;
     st.passWrong++;
     st.stats.streak = 0;
@@ -937,9 +1253,16 @@ window.Practice = (() => {
     paintScoreMarks();
 
     const wantStr = cur.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join(' + ');
-    setFeedback(`✕ 彈錯：你彈咗 ${noteName(pitch)}（目標：${wantStr}）`, 'err');
+    const hint = st.waitFlow === 'strict'
+      ? '（可按 ⏭ 跳過）'
+      : (st.stepWrongCount >= 2 ? ' · 繼續彈後面就會自動追上，或按 ⏭ 跳過' : '');
+    setFeedback(`✕ 彈錯：你彈咗 ${noteName(pitch)}（目標：${wantStr}）${hint}`, 'err');
     const evErr = { t: now, mode: 'wait', bar: cur.bar, q: cur.q, hand: cur.targets[0]?.hand || 'RH', target: cur.targets[0]?.pitch, targetId: cur.targets[0]?.id, expectedVel: cur.targets[0]?.vel || 75, played: pitch, vel: velocity, ok: false, extra: false, retry: true, stepIdx: st.stepIdx, source };
     st.eventLog.push(evErr); st.passEvents.push(evErr);
+    if (st.waitFlow !== 'strict') {
+      st.lookaheadTrail.push({ pitch, vel: velocity, source, now, errEv: evErr });
+      if (st.lookaheadTrail.length > 8) st.lookaheadTrail.shift();
+    }
   }
 
   function handleTempoInput(pitch, velocity, source, now) {
@@ -952,7 +1275,7 @@ window.Practice = (() => {
     for (const tn of st.tempoNotes) {
       if (tn.status !== 'pending') continue;
       if (!pitchMatches(pitch, tn.pitch)) continue;
-      const dq = qNow - tn.q;
+      const dq = qNow - effQ(tn.q);
       if (Math.abs(dq) <= winQ && Math.abs(dq) < bestAbs) {
         best = tn;
         bestAbs = Math.abs(dq);
@@ -960,7 +1283,7 @@ window.Practice = (() => {
     }
 
     if (best) {
-      const dtSec = (qNow - best.q) * spq;
+      const dtSec = (qNow - effQ(best.q)) * spq;
       const dtMs = Math.round(dtSec * 1000);
       best.dtMs = dtMs;
       st.stats.hit++;
@@ -984,8 +1307,8 @@ window.Practice = (() => {
         markKeyVisual(best.pitch, '#f59e0b', 420);
         setFeedback(`⏱ 拖拍 +${dtMs}ms（${noteName(best.pitch)} 遲咗少少）`, 'timing');
       }
-      const evTOk = { t: now, mode: 'tempo', bar: best.bar, q: best.q, hand: best.hand, target: best.pitch, targetId: best.id, expectedVel: best.vel, played: pitch, dtMs, vel: velocity, ok: true, source };
-      st.eventLog.push(evTOk); st.passEvents.push(evTOk);
+      const evTOk = { t: now, tOff: null, heldMs: null, mode: 'tempo', bar: best.bar, q: best.q, hand: best.hand, target: best.pitch, targetId: best.id, expectedVel: best.vel, stacc: !!best.stacc, orn: best.orn || null, played: pitch, dtMs, vel: velocity, ok: true, source };
+      st.eventLog.push(evTOk); st.passEvents.push(evTOk); st.activeHitEvents.set(pitch, evTOk);
       paintScoreMarks();
       return;
     }
@@ -997,7 +1320,7 @@ window.Practice = (() => {
     recordBarError(curBar);
     markKeyVisual(pitch, '#ef4444', 550);
 
-    const near = st.tempoNotes.find(tn => tn.status === 'pending' && Math.abs(tn.q - qNow) < 0.6);
+    const near = st.tempoNotes.find(tn => tn.status === 'pending' && Math.abs(effQ(tn.q) - qNow) < 0.6);
     if (near) st.noteMarks.set(near.id, 'err');
     paintScoreMarks();
 
@@ -1023,7 +1346,7 @@ window.Practice = (() => {
     let dirty = false;
 
     for (const tn of st.tempoNotes) {
-      if (tn.status === 'pending' && qScore - tn.q > missAfterQ) {
+      if (tn.status === 'pending' && qScore - effQ(tn.q) > missAfterQ) {
         tn.status = 'miss';
         st.stats.miss++;
         st.stats.wrong++;
@@ -1037,7 +1360,7 @@ window.Practice = (() => {
       }
     }
 
-    const nextUp = st.tempoNotes.find(tn => tn.status === 'pending' && tn.q >= qScore - 0.15);
+    const nextUp = st.tempoNotes.find(tn => tn.status === 'pending' && effQ(tn.q) >= qScore - 0.15);
     if (nextUp) {
       setTargetPrompt(`第 ${nextUp.bar + 1} 小節・下個音：${nextUp.hand === 'RH' ? '右' : '左'} ${noteName(nextUp.pitch)}${nextUp.finger ? `(${nextUp.finger})` : ''}`);
     }
@@ -1076,7 +1399,8 @@ window.Practice = (() => {
     } else if (st.mode === 'tempo' && st.running && S.arr) {
       const qNow = toScoreQ(curQ());
       for (const tn of st.tempoNotes) {
-        if (tn.status === 'pending' && tn.q >= qNow - 0.15 && tn.q <= qNow + 0.5) {
+        const tq = effQ(tn.q);
+        if (tn.status === 'pending' && tq >= qNow - 0.15 && tq <= qNow + 0.5) {
           map.set(tn.pitch, tn.hand === 'RH' ? '#22d3ee' : '#818cf8');
         }
       }
@@ -1156,6 +1480,66 @@ window.Practice = (() => {
     const handTxt = st.hand === 'rh' ? ' · 只練右手' : st.hand === 'lh' ? ' · 只練左手' : '';
     const spdTxt = st.speed !== 1 ? ` · ${Math.round(st.speed * 100)}% 速度` : '';
     setFeedback(`🔥 集中重練薄弱段：第 ${st.loopA}${st.loopB > st.loopA ? '–' + st.loopB : ''} 小節${handTxt}${spdTxt}（循環已開啟）`, 'info');
+  }
+
+  function syncOneTakeUI() {
+    const on = !!st.oneTakeExam;
+    const bn = $p('prOneTakeBanner');
+    if (bn) bn.hidden = !on;
+    ['prMode', 'prSpeed', 'prLoopOn', 'prLoopA', 'prLoopB', 'prGuide'].forEach(id => {
+      const el = $p(id);
+      if (el) el.disabled = on;
+    });
+  }
+
+  function startOneTakeExam(opts) {
+    if (!S.arr) {
+      alert('請先打開一份樂譜，再啟動模擬考場「一 Take 過」驗收！');
+      return;
+    }
+    const o = opts || {};
+    if (!st.active) open();
+    stopRun(false);
+
+    // 強制設定考場條件：Tempo Mode（無逐音等待）、100% 原速、全曲（關閉 A-B 循環）、關閉提示音、1 小節預備拍、完場自動出報告
+    const { rh, lh } = getHandSourceLists();
+    st.mode = 'tempo';
+    st.hand = (rh.length && lh.length) ? 'both' : (rh.length ? 'rh' : 'lh');
+    st.speed = 1.0;
+    st.loopOn = false;
+    st.guideSound = false;
+    st.countIn = true;
+    st.autoReport = true;
+    st.oneTakeExam = {
+      goalMode: o.goalMode === 'comp' ? 'comp' : 'abrsm',
+      autoPdf: o.autoPdf !== false
+    };
+
+    if ($p('prMode')) $p('prMode').value = 'tempo';
+    if ($p('prHand')) $p('prHand').value = st.hand;
+    if ($p('prSpeed')) $p('prSpeed').value = '1';
+    if ($p('prLoopOn')) $p('prLoopOn').checked = false;
+    if ($p('prGuide')) $p('prGuide').checked = false;
+    if ($p('prCountIn')) $p('prCountIn').checked = true;
+    if ($p('prAutoReport')) $p('prAutoReport').checked = true;
+    setPracticeSpeed(1.0);
+    syncModeUI();
+    syncOneTakeUI();
+
+    const lbl = st.oneTakeExam.goalMode === 'comp' ? '🏆 鋼琴比賽舞台模擬（100 分制）' : '🎓 ABRSM 考場模擬（30 分制）';
+    const txtEl = document.getElementById('prOneTakeTxt');
+    if (txtEl) txtEl.textContent = `🎭 ${lbl}「一 Take 過」進行中 · 嚴格原速 100% · 不可停頓重彈 · 完場直接出正式評分紙 PDF`;
+
+    st.noteMarks.clear();
+    st.barErrors.clear();
+    st.passEvents = [];
+    st.passPedalEvents = [];
+    st.activeHitEvents.clear();
+    st.passSkips = 0;
+    rebuildTargets();
+    paintScoreMarks();
+    startRun();
+    setFeedback(`🎭 模擬考場一 Take 過開始！聽完 1 小節預備拍即一口氣彈完整首曲，完場直接出評分紙！`, 'info');
   }
 
   function practiceWeakest() {
@@ -1291,6 +1675,22 @@ window.Practice = (() => {
         try { sampler.triggerRelease(Tone.Frequency(pitch, 'midi').toNote(), Tone.immediate()); } catch (e) {}
       }
       onInput(pitch, 0, false, 'midi');
+    } else if (status === 0xb0 && pitch === 64) {
+      // 紀錄外接 MIDI 電鋼琴延音踏板訊號（CC64）
+      const down = vel >= 64;
+      if (down !== st.pedalDown && st.running && !st.countingIn && S.arr) {
+        st.pedalDown = down;
+        const qCur = st.mode === 'wait'
+          ? ((st.steps[st.stepIdx] && st.steps[st.stepIdx].q) || 0)
+          : toScoreQ(curQ());
+        const B = S.arr.B || 4;
+        const barCur = Math.max(0, Math.min((S.arr.totalBars || 1) - 1, Math.floor(qCur / B + EPS)));
+        const pe = { t: performance.now(), q: qCur, bar: barCur, val: vel, down };
+        st.pedalEvents.push(pe);
+        st.passPedalEvents.push(pe);
+      } else {
+        st.pedalDown = down;
+      }
     }
   }
 
@@ -1309,6 +1709,16 @@ window.Practice = (() => {
       if (e.code === 'Space') {
         e.preventDefault();
         st.running ? stopRun(false) : startRun();
+        return true;
+      }
+      if (st.mode === 'wait' && e.code === 'ArrowRight') {
+        e.preventDefault();
+        skipCurrentWaitStep(true);
+        return true;
+      }
+      if (st.mode === 'wait' && e.code === 'ArrowLeft') {
+        e.preventDefault();
+        stepPrevWait();
         return true;
       }
       if (e.code === 'KeyR' && !st.kbInput) {
@@ -1551,6 +1961,8 @@ window.Practice = (() => {
     stopRun(true);
     stopMic();
     setPickAB(0);
+    st.oneTakeExam = null;
+    syncOneTakeUI();
     st.active = false;
     st.waitDisplayQ = null;
     st.activeKeys.clear();
@@ -1614,7 +2026,9 @@ window.Practice = (() => {
     displayQ,
     keyHighlights,
     focusWeakRange,
+    startOneTakeExam,
     setPracticeSpeed,
+    syncSwingUI,
     getSessionData() {
       const liveSnap = buildPassSnapshot(false);
       return {

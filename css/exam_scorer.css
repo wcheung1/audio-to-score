@@ -1,0 +1,254 @@
+/* ==================== v38 考級／比賽三模式評分制 ＋ 四大鋼琴技術指標樣式 (css/exam_scorer.css) ==================== */
+.ex-mode-bar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 12px;
+  margin-bottom:12px;
+  padding:9px 12px;
+  border-radius:12px;
+  background:linear-gradient(135deg,#12202d 0%,#151d2e 100%);
+  border:1px solid #26394e;
+}
+.ex-mode-btns{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.ex-mode-btn{
+  border:1px solid #2c4054;
+  background:#0d1620;
+  color:#b6cbd9;
+  border-radius:9px;
+  padding:6px 12px;
+  font-size:12.5px;
+  font-weight:700;
+  cursor:pointer;
+  transition:background .12s,border-color .12s,color .12s,box-shadow .12s;
+}
+.ex-mode-btn:hover{
+  background:#172738;
+  color:#eff8ff;
+}
+.ex-mode-btn.on{
+  background:linear-gradient(135deg,#1fb58f 0%,#0ea5e9 100%);
+  border-color:#34d399;
+  color:#032119;
+  box-shadow:0 2px 10px rgba(31,181,143,.32);
+}
+.ex-mode-btn.on.mode-abrsm{
+  background:linear-gradient(135deg,#6366f1 0%,#38bdf8 100%);
+  border-color:#818cf8;
+  color:#080f26;
+  box-shadow:0 2px 10px rgba(99,102,241,.34);
+}
+.ex-mode-btn.on.mode-comp{
+  background:linear-gradient(135deg,#f59e0b 0%,#f97316 100%);
+  border-color:#fbbf24;
+  color:#2b1102;
+  box-shadow:0 2px 10px rgba(245,158,11,.34);
+}
+.ex-mode-btn small{
+  display:block;
+  font-size:10.5px;
+  font-weight:500;
+  opacity:.85;
+}
+.ex-mode-right{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.ex-mode-hint{
+  font-size:12px;
+  color:#94afc4;
+}
+
+/* 短板封頂提示橫額（ABRSM / 比賽） */
+.ex-cap-banner{
+  margin-bottom:12px;
+  padding:9px 13px;
+  border-radius:10px;
+  background:rgba(245,158,11,.13);
+  border:1px solid rgba(251,191,36,.44);
+  border-left:4px solid #f59e0b;
+  color:#fef3c7;
+  font-size:12.5px;
+  line-height:1.5;
+}
+.ex-cap-banner.severe{
+  background:rgba(239,68,68,.13);
+  border-color:rgba(248,113,113,.45);
+  border-left-color:#ef4444;
+  color:#fee2e2;
+}
+.ex-cap-banner[hidden]{
+  display:none !important;
+}
+.ex-cap-banner b{
+  color:#fde68a;
+}
+.ex-cap-banner.severe b{
+  color:#fecaca;
+}
+
+/* 四大鋼琴技術指標面板 */
+.ex-tech-panel{
+  margin-top:14px;
+  background:#111a24;
+  border:1px solid #223244;
+  border-radius:12px;
+  padding:12px 14px;
+}
+.ex-tech-panel[hidden]{
+  display:none !important;
+}
+.ex-tech-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:9px;
+}
+.ex-tech-head h3{
+  margin:0;
+  font-size:14px;
+  font-weight:800;
+  color:#e2f8f2;
+}
+.ex-tech-grid{
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:10px;
+}
+.ex-tech-card{
+  background:#16222f;
+  border:1px solid #26384b;
+  border-radius:10px;
+  padding:10px 11px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.ex-tech-card.na{
+  opacity:.82;
+  border-style:dashed;
+  border-color:#354a60;
+}
+.ex-tech-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+}
+.ex-tech-name{
+  font-size:12.5px;
+  font-weight:700;
+  color:#dbeafe;
+}
+.ex-tech-val{
+  font-size:15px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+.ex-tech-bar{
+  height:5px;
+  border-radius:999px;
+  background:#0a1118;
+  overflow:hidden;
+}
+.ex-tech-bar i{
+  display:block;
+  height:100%;
+  border-radius:999px;
+}
+.ex-tech-desc{
+  font-size:11.5px;
+  color:#9cb3c5;
+  line-height:1.42;
+}
+.ex-tech-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  align-self:flex-start;
+  padding:2px 7px;
+  border-radius:999px;
+  font-size:10.5px;
+  font-weight:700;
+  background:rgba(56,189,248,.14);
+  color:#bae6fd;
+  border:1px solid rgba(56,189,248,.32);
+}
+.ex-tech-badge.ok{
+  background:rgba(16,185,129,.15);
+  color:#a7f3d0;
+  border-color:rgba(52,211,153,.35);
+}
+.ex-tech-badge.warn{
+  background:rgba(245,158,11,.16);
+  color:#fde68a;
+  border-color:rgba(251,191,36,.38);
+}
+.ex-tech-badge.err{
+  background:rgba(239,68,68,.16);
+  color:#fecaca;
+  border-color:rgba(248,113,113,.38);
+}
+.ex-tech-badge.na{
+  background:rgba(148,163,184,.14);
+  color:#cbd5e1;
+  border-color:rgba(148,163,184,.32);
+}
+
+/* 考級 / 比賽等級徽章補色 */
+.as-grade-badge.grade-distinction{ background:rgba(99,102,241,.22); border-color:#818cf8; color:#e0e7ff; }
+.as-grade-badge.grade-merit{ background:rgba(56,189,248,.20); border-color:#38bdf8; color:#e0f2fe; }
+.as-grade-badge.grade-pass{ background:rgba(16,185,129,.18); border-color:#34d399; color:#d1fae5; }
+.as-grade-badge.grade-below{ background:rgba(239,68,68,.18); border-color:#f87171; color:#fee2e2; }
+.as-grade-badge.grade-gold{ background:rgba(245,158,11,.24); border-color:#fbbf24; color:#fef3c7; }
+.as-grade-badge.grade-silver{ background:rgba(148,163,184,.22); border-color:#cbd5e1; color:#f1f5f9; }
+.as-grade-badge.grade-bronze{ background:rgba(217,119,6,.22); border-color:#f59e0b; color:#ffedd5; }
+.as-grade-badge.grade-potential{ background:rgba(56,189,248,.18); border-color:#38bdf8; color:#e0f2fe; }
+
+/* 單元測試檢驗箱 */
+.ex-test-box{
+  margin-bottom:12px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:#0c141d;
+  border:1px solid #2b4257;
+  font-size:12px;
+  color:#dbe7f0;
+}
+.ex-test-box[hidden]{
+  display:none !important;
+}
+.ex-test-tbl{
+  width:100%;
+  border-collapse:collapse;
+  margin-top:6px;
+  font-size:11.5px;
+}
+.ex-test-tbl th,
+.ex-test-tbl td{
+  padding:5px 7px;
+  border-bottom:1px solid #1f3142;
+  text-align:left;
+}
+.ex-test-tbl th{
+  color:#9ad9c8;
+  font-weight:700;
+}
+.ex-ok{ color:#34d399; font-weight:700; }
+.ex-err{ color:#f87171; font-weight:700; }
+
+@media (max-width:860px){
+  .ex-tech-grid{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width:520px){
+  .ex-tech-grid{ grid-template-columns:1fr; }
+}

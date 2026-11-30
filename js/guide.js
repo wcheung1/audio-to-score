@@ -16,16 +16,50 @@ window.UserGuide = (() => {
   const ITEMS = [
     {
       cat: 'practice',
-      ver: 'v27',
+      ver: 'v42 新增',
       verCls: 'new',
-      title: '🎯 AI 陪練模式（聽聲／MIDI 實時標紅錯音）',
+      title: '🧬 長期鋼琴技能檔案 ＋ 📅 考前衝刺日程 ＋ 🎭 一 Take 過模擬考場',
+      where: '「🎓 AI 鋼琴教練 → 🧬 檔案 & 考前衝刺」／「📊 練琴報告 → 📈 進步曲線」',
+      summary: '跨曲綜合你彈過所有歌曲嘅 6 維技能畫像、自動點出跨曲重複盲點，並提供 14/30 天四期倒數衝刺日程與嚴格 100% 原速模擬考場「一 Take 過」驗收。',
+      steps: [
+        '打開「🎓 AI 鋼琴教練」切換去「🧬 檔案 & 考前衝刺」分頁。',
+        '睇 6 大長期維度雷達圖（音準、節奏均勻、Voicing、奏法時值、踏板、舞台連貫）、最強優勢同跨曲重複盲點；可一鍵匯出／匯入 .json 跨機備份。',
+        '喺倒數衝刺區輸入目標日期（或撳 14 天／30 天預設）同目標等級（ABRSM Distinction／比賽金獎），自動生成四期每日練琴計畫並每日打卡推進度。',
+        '撳「🎭 啟動一 Take 過考場驗收」，以 100% 嚴格原速不中斷跑完整首曲，完場自動出正式考級／比賽評分紙 PDF。'
+      ],
+      tip: '每次做完陪練評測或五大專項特訓都會自動累積入個人長期檔案，彈得越多首，AI 越準確捉到你嘅長期個人演奏習慣！',
+      keywords: '技能檔案 profile 6維 跨曲 盲點 備份 json 衝刺日程 倒數 14天 30天 打卡 一Take過 模擬考場 考級 比賽',
+      action: { label: '🧬 開啟技能檔案 & 衝刺日程', fn: () => { if (window.Coach) Coach.open('profile'); } }
+    },
+    {
+      cat: 'practice',
+      ver: 'v41 升級',
+      verCls: 'new',
+      title: '🎓 AI 鋼琴教練（課表＋示範模仿＋倒推 3 連＋🔥 五大專項特訓館）',
+      where: '頂部「🎓 AI 鋼琴教練」／「📊 練琴報告」頁腳',
+      summary: '根據評測報告自動生成 10／15／30 分鐘課表，內建示範模仿、倒推 3 連過關，以及 v41 全新「🔥 五大專項實時特訓館」（Voicing 平衡儀表、附點節奏變體三關、±25ms 雙手齊整指針、切分踏板 CC64 腳燈與樂句動態弧線跟彈）。',
+      steps: [
+        '撳頂部「🎓 AI 鋼琴教練」（或睇完練琴報告直接撳左下「🎓 AI 鋼琴教練」）。',
+        '揀今日可用時間（10 / 15 / 30 分鐘），跟住「熱身 → 專項攻克 → 倒推串連 → 驗收」順序撳「▶ 去練」。',
+        '🎧 示範模仿（Listen & Echo）：先聽睇教練示範強弱曲線與亮鍵，1 小節預備拍後即場模仿重彈，即時睇音準／節奏／強弱相似度與過關燈號。',
+        '🧱 倒推串連＋3 連過關：長難段由最後 1 小節練起，連續 3 次 ≥ 90% 且零停頓先自動向前加長 1 小節並爬升速度階梯（60%→75%→90%→100%）。'
+      ],
+      tip: '支援電鋼琴 USB MIDI（如 Roland F701）、電腦鍵盤、點擊螢幕琴鍵與真琴收音；中途失手會友善重計 3 粒星連勝，真正練出肌肉記憶。',
+      keywords: '教練 coach 課表 示範模仿 Listen Echo 倒推串連 Backward Chaining 3連過關 階梯提速 補短板',
+      action: { label: '🚀 開啟 AI 鋼琴教練', fn: () => { if (window.Coach) Coach.open('plan'); } }
+    },
+    {
+      cat: 'practice',
+      ver: 'v43 升級',
+      verCls: 'new',
+      title: '🎯 AI 陪練模式（唔卡死追譜＋🎷 Swing 搖擺節奏自動辨識與評測）',
       where: '頂部「🎯 陪練模式」',
       summary: '聽住你喺真鋼琴或電鋼琴彈琴，五線譜即時標色：橙黃＝等待中、綠＝彈啱、紅＝彈錯／漏音、深橙＝錯後修正、黃＝搶拍／拖拍。',
       steps: [
         '先開任何一首歌（匯入 MIDI／MusicXML 或先撳「示範」試玩）。',
         '撳頂部「🎯 陪練模式」打開深綠色陪練列。',
         '電鋼琴直接插 USB MIDI 線；真鋼琴就撳「🎙 真琴收音：關」轉做「開」並調較靈敏度。',
-        '初學建議揀「逐音跟練（Wait Mode）」＋「只練右手」，撳「▶ 開始陪練」即可逐粒對音；熟咗可轉「跟拍陪練」加 A-B 循環同「自動遞增速 (+5%)」。'
+        '逐音跟練預設開啟「🧠 智能跟進（唔卡死）」：彈錯標紅後如果你繼續彈後面嘅音，紅線會自動追去你而家彈緊嗰度；亦可切換「🌊 順流不停頓」或「🔒 嚴格死等」，並用「◀ 上一音 / ⏭ 跳過」（← / → 鍵）隨時跳轉。'
       ],
       tip: '真琴開咪記得用 1_Open_Web.bat 或 GitHub Pages (https://) 開網頁，否則瀏覽器唔准開咪；系統會自動開啟「八度寬容」減少泛音誤判。',
       keywords: '陪練 錯音 標紅 顏色 真琴 咪高峰 MIDI 分手 A-B 循環 逐音 跟拍',
@@ -33,15 +67,15 @@ window.UserGuide = (() => {
     },
     {
       cat: 'practice',
-      ver: 'v28',
+      ver: 'v39 完成',
       verCls: 'new',
-      title: '📊 五維度練琴評測報告 ＋ 進步曲線',
+      title: '📊 練琴報告（三模式評分＋考官／評審評語＋表現曲線＋評分紙 PDF）',
       where: '頂部「📊 練琴報告」／陪練完成自動彈出',
-      summary: '畫出五邊形雷達圖同 0–100 總分，評估音準、節奏穩定（支援 Rubato 彈性速度寬容）、力度層次、完整性與流暢表現。',
+      summary: '支援日常陪練、ABRSM 考級（30 分制＋中英雙語考官評語）同比賽評判（四段藝術點評＋亮點樂句表揚）；並附樂句弧線分析、可點擊跳練嘅「左右手力度曲線」與「BPM＋踏板時間軸」，以及「📄 匯出評分紙 PDF」。',
       steps: [
         '陪練完成一段或全曲後會自動彈出（亦可隨時撳「📊 練琴報告」查看）。',
         '點擊「Top 5 薄弱小節」入面任何一小節，即刻帶你跳返陪練做 A-B 循環重練。',
-        '睇中文老師式點評建議（仲有一鍵降速分手跳練掣）。',
+        '切換考級制睇中英雙語五項考官評語、切換比賽制睇四段評判點評同亮點樂句；點擊左右手力度／BPM 曲線任何一小節即刻跳返陪練重練，並可撳「📄 匯出評分紙 PDF」下載正式 A4 評分紙。',
         '切換「📈 進步曲線」分頁，按歌名睇每次總分折線圖，並支援匯出 CSV／JSON。'
       ],
       tip: '覺得自己刻意漸慢有感情（Rubato）被扣分？喺雷達圖下面可即時切換「浪漫彈性寬鬆」或「標準 Rubato 寬容」重新計分。',
@@ -151,6 +185,23 @@ window.UserGuide = (() => {
       action: { label: '🚀 開啟 AI 修音', fn: () => { if (window.Masterclass) Masterclass.open('polish'); } }
     },
     {
+      cat: 'score',
+      ver: 'v46 新增',
+      verCls: 'new',
+      title: '👁️ 掃譜雙引擎融合 (v45) ＋ 可選 AI 視覺校對官 (v46)',
+      where: '電腦項目資料夾雙擊「6_Scan_to_Score.bat」→ 匯入網頁',
+      summary: '免費離線雙引擎融合（homr 音高／轉譜號／裝飾倚音 ＋ Audiveris 速度／Swing／強弱／連結線）；更可按需啟用 Gemini Vision AI 視覺校對，逐頁對照原圖自動捉錯兼有嚴格結構守衛！',
+      steps: [
+        '將 PDF 或手機影相嘅樂譜拖落「6_Scan_to_Score.bat」（或雙擊揀檔），引擎揀預設「1 = 🧠 雙引擎智能融合」。',
+        '提示是否啟用「v46 可選 AI 視覺校對官」時：直接按 Enter = 100% 免費離線；揀「2」則啟用 Gemini Vision 逐頁對原圖覆核（首次會引導貼上你的 Gemini API Key，可於 aistudio.google.com/apikey 免費申請）。',
+        'AI 校對專門核對臨時轉譜號走音、漏掉嘅裝飾倚音 (<grace>)、升降記號、切分連結線同 Swing／速度；每小節寫回前必須通過「嚴格結構守衛」（XML 合法、拍數 100% 守恆、全曲連結線成對閉合），唔合格即自動回退保留原小節，絕唔會整爛份譜。',
+        '完成後喺 midi 資料夾會見到「*_AI校對版.musicxml」同易讀嘅「*_AI校對修改清單.txt」，喺網頁撳「匯入 MIDI / 樂譜」即刻播同練！'
+      ],
+      tip: '🔒 安全提示：你的 Gemini API Key 只會儲存喺你本機電腦 tools/.gemini_api_key.local.json，已經加入 .gitignore 保護，同步上 GitHub 時絕對唔會外洩；隨時可喺 6 號工具選「4」一鍵清除本機金鑰。',
+      keywords: '掃譜 OMR PDF 影相 6_Scan_to_Score 雙引擎 融合 AI 視覺校對 Gemini Vision API Key 安全 gitignore 裝飾音 轉譜號 結構守衛',
+      action: null
+    },
+    {
       cat: 'audio',
       ver: 'v31 本機',
       verCls: 'warn',
@@ -161,7 +212,7 @@ window.UserGuide = (() => {
         '1_Open_Web.bat：開本機小伺服器打開網頁（開咪同用 AI 模型必用，唔使裝 Python）。',
         '2_Install_HQ_Tool.bat：安裝高質 AI 扒譜同 7 號工具所需嘅獨立 Python 環境（只裝一次）。',
         '3_HQ_Transcribe.bat：高質離線歌曲扒譜（純鋼琴／抽鋼琴／任何樂器／6 聲部分部／清唱）。',
-        '5_Install_Scan_Tool.bat & 6_Scan_to_Score.bat：樂譜 PDF／手機相掃描變 MusicXML＋MIDI。',
+        '5_Install_Scan_Tool.bat & 6_Scan_to_Score.bat（v45 雙引擎智能融合 ＋ v46 可選 Gemini Vision AI 視覺校對）：PDF／手機相掃描變 MusicXML＋MIDI。',
         '7_Audio_Align_and_Fix.bat：揀 [1] 輸出 .align.json 俾網頁匯入做大師對齊；揀 [2] 幫真實錄音做頻譜降噪、暖聲 EQ、音樂廳殘響同跑音修補。'
       ],
       tip: '唔想裝 Python 嘅話，網頁版已經內建咗純瀏覽器版對齊同修音，照樣即開即用！',
@@ -277,7 +328,7 @@ window.UserGuide = (() => {
         <div class="gd-head">
           <div class="gd-head-top">
             <div>
-              <h2>❓ Music Editor v32 功能說明與操作速查</h2>
+              <h2>❓ Music Editor v46 功能說明與操作速查</h2>
               <div class="gd-head-sub">搵唔到某個功能點玩？打關鍵字搜尋或撳分類，每張卡都附有步驟同「一鍵直達」按鈕。</div>
             </div>
             <button type="button" class="gd-btn" id="gdClose">✕ 關閉（Esc）</button>

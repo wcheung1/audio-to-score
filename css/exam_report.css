@@ -1,0 +1,299 @@
+/* ==================== v39 考官／評審專業評語引擎 ＋ 表現曲線圖譜 ＋ 評分紙 PDF (css/exam_report.css) ==================== */
+.er-panel{
+  margin-top:14px;
+  background:#111a24;
+  border:1px solid #223244;
+  border-radius:12px;
+  padding:12px 14px;
+}
+.er-panel[hidden]{
+  display:none !important;
+}
+.er-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 12px;
+  flex-wrap:wrap;
+  margin-bottom:10px;
+}
+.er-head h3{
+  margin:0;
+  font-size:14px;
+  font-weight:800;
+  color:#e2f8f2;
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.er-subhint{
+  font-size:11.5px;
+  color:#90a9bc;
+}
+
+/* 1. 樂句弧線與音樂性深度分析三卡 */
+.er-arch-grid{
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:10px;
+}
+.er-arch-card{
+  background:#16222f;
+  border:1px solid #26384b;
+  border-radius:10px;
+  padding:10px 11px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.er-arch-card.na{
+  opacity:.84;
+  border-style:dashed;
+  border-color:#354a60;
+}
+.er-arch-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+}
+.er-arch-name{
+  font-size:12.5px;
+  font-weight:700;
+  color:#dbeafe;
+}
+.er-arch-val{
+  font-size:15px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+.er-arch-bar{
+  height:5px;
+  border-radius:999px;
+  background:#0a1118;
+  overflow:hidden;
+}
+.er-arch-bar i{
+  display:block;
+  height:100%;
+  border-radius:999px;
+}
+.er-arch-desc{
+  font-size:11.5px;
+  color:#9cb3c5;
+  line-height:1.45;
+}
+
+/* 2. 互動演奏表現圖譜（雙 Canvas） */
+.er-charts-grid{
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:12px;
+}
+.er-chart-card{
+  background:#0c141d;
+  border:1px solid #223446;
+  border-radius:10px;
+  padding:10px 11px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.er-chart-title{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  font-size:12.5px;
+  font-weight:700;
+  color:#dbeafe;
+}
+.er-chart-legend{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:8px;
+  font-size:11px;
+  font-weight:500;
+  color:#9fb4c7;
+}
+.er-chart-legend span{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+}
+.er-chart-legend i{
+  display:inline-block;
+  width:9px;
+  height:9px;
+  border-radius:50%;
+}
+.er-canvas{
+  width:100%;
+  height:178px;
+  display:block;
+  cursor:pointer;
+  border-radius:6px;
+}
+.er-chart-foot{
+  font-size:11.5px;
+  color:#8ea6b9;
+  min-height:16px;
+}
+
+/* 3. ABRSM 考官評分表 & 比賽評判點評卡 */
+.er-toggle-wrap{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  color:#cde4f5;
+  background:#152331;
+  border:1px solid #2b4257;
+  border-radius:8px;
+  padding:4px 9px;
+  cursor:pointer;
+}
+.er-toggle-wrap[hidden]{
+  display:none !important;
+}
+
+.er-abrsm-list{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.er-abrsm-row{
+  background:#15212e;
+  border:1px solid #26394d;
+  border-left:4px solid #6366f1;
+  border-radius:9px;
+  padding:9px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.er-abrsm-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.er-abrsm-top b{
+  font-size:13px;
+  color:#e0e7ff;
+}
+.er-abrsm-score{
+  font-size:12px;
+  font-weight:800;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(99,102,241,.18);
+  color:#c7d2fe;
+}
+.er-abrsm-zh{
+  font-size:12.5px;
+  color:#dce8f2;
+  line-height:1.52;
+}
+.er-abrsm-en{
+  font-size:11.8px;
+  color:#9db7cc;
+  font-style:italic;
+  line-height:1.45;
+}
+
+.er-comp-grid{
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:10px;
+}
+.er-comp-card{
+  background:#15202d;
+  border:1px solid #283a4d;
+  border-radius:10px;
+  padding:11px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.er-comp-card.highlight{
+  border-color:#2c7a6b;
+  background:linear-gradient(135deg,#122826 0%,#15212d 100%);
+}
+.er-comp-card.bottleneck{
+  border-color:#854d0e;
+  background:linear-gradient(135deg,#251d12 0%,#15202d 100%);
+}
+.er-comp-card.rx{
+  grid-column:1 / -1;
+  border-color:#2e5a88;
+}
+.er-comp-card h4{
+  margin:0;
+  font-size:13px;
+  font-weight:800;
+  color:#fef3c7;
+}
+.er-comp-card.highlight h4{
+  color:#6ee7b7;
+}
+.er-comp-card.rx h4{
+  color:#7dd3fc;
+}
+.er-comp-text{
+  font-size:12.5px;
+  color:#dce8f2;
+  line-height:1.55;
+}
+.er-rx-list{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  margin-top:2px;
+}
+.er-rx-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  background:#0f1822;
+  border:1px solid #24374a;
+  border-radius:8px;
+  padding:8px 10px;
+  font-size:12.5px;
+  color:#e2edf5;
+  line-height:1.45;
+}
+
+/* 評語引擎自檢箱 */
+.er-test-box{
+  margin-top:8px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:#0c141d;
+  border:1px solid #2b4257;
+  font-size:12px;
+  color:#dbe7f0;
+}
+.er-test-box[hidden]{
+  display:none !important;
+}
+
+#erPdfBtn{
+  background:linear-gradient(135deg,#2563eb 0%,#0891b2 100%);
+  border-color:#60a5fa;
+  color:#ffffff;
+  font-weight:700;
+}
+#erPdfBtn:hover{
+  filter:brightness(1.08);
+}
+
+@media (max-width:860px){
+  .er-arch-grid{ grid-template-columns:1fr; }
+  .er-charts-grid{ grid-template-columns:1fr; }
+  .er-comp-grid{ grid-template-columns:1fr; }
+}

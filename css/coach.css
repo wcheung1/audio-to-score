@@ -1,0 +1,590 @@
+/* ==================== v40 AI 鋼琴教練樣式 (css/coach.css) ==================== */
+#btnCoach{
+  background:linear-gradient(135deg,#12352c 0%,#1a294d 100%);
+  border-color:#2dd4bf;
+  color:#ccfbf1;
+  font-weight:700;
+}
+#btnCoach:hover{
+  background:linear-gradient(135deg,#174a3e 0%,#223869 100%);
+  border-color:#5eead4;
+  box-shadow:0 0 12px rgba(45,212,191,.32);
+}
+
+#asOpenCoachBtn{
+  background:linear-gradient(135deg,#10b981 0%,#0ea5e9 100%);
+  border-color:#34d399;
+  color:#031c15;
+  font-weight:800;
+}
+#asOpenCoachBtn:hover{
+  filter:brightness(1.08);
+}
+
+.co-modal{
+  position:fixed;
+  inset:0;
+  z-index:93;
+  background:rgba(5,9,16,.80);
+  backdrop-filter:blur(6px);
+  display:grid;
+  place-items:center;
+  padding:14px;
+}
+.co-modal[hidden]{
+  display:none !important;
+}
+
+.co-card{
+  width:min(1120px, 96vw);
+  max-height:93vh;
+  overflow:hidden;
+  background:#0f1722;
+  color:#e7f0f8;
+  border:1px solid #26384d;
+  border-radius:16px;
+  box-shadow:0 26px 72px rgba(0,0,0,.68);
+  display:flex;
+  flex-direction:column;
+}
+
+.co-head{
+  flex:none;
+  background:linear-gradient(180deg,#142536 0%,#101a26 100%);
+  border-bottom:1px solid #233548;
+  padding:13px 18px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+}
+.co-head-title h2{
+  margin:0;
+  font-size:18px;
+  font-weight:800;
+  background:linear-gradient(90deg,#5eead4,#38bdf8,#a78bfa);
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+}
+.co-head-sub{
+  font-size:12px;
+  color:#94acc0;
+  margin-top:2px;
+}
+
+.co-tabs{
+  display:inline-flex;
+  gap:4px;
+  background:#0a111a;
+  border:1px solid #25384d;
+  border-radius:10px;
+  padding:3px;
+}
+.co-tab{
+  border:0;
+  background:transparent;
+  color:#9bb3c7;
+  padding:6px 13px;
+  border-radius:7px;
+  font-size:13px;
+  font-weight:700;
+  cursor:pointer;
+  transition:background .12s,color .12s;
+}
+.co-tab:hover{
+  background:rgba(255,255,255,.05);
+  color:#f0f9ff;
+}
+.co-tab.on{
+  background:linear-gradient(135deg,#14b8a6 0%,#0ea5e9 100%);
+  color:#031c1a;
+}
+
+.co-body{
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  padding:15px 18px 18px;
+}
+.co-pane[hidden]{
+  display:none !important;
+}
+
+/* 通用按鈕與表單 */
+.co-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  padding:7px 13px;
+  border-radius:9px;
+  border:1px solid #2e435a;
+  background:#172434;
+  color:#ecf6ff;
+  font-size:12.5px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:background .12s,border-color .12s,filter .12s;
+}
+.co-btn:hover{
+  background:#203347;
+  border-color:#4b6d8f;
+}
+.co-btn.primary{
+  background:linear-gradient(135deg,#14b8a6 0%,#0ea5e9 100%);
+  border-color:#2dd4bf;
+  color:#031b1a;
+  font-weight:800;
+}
+.co-btn.primary:hover{
+  filter:brightness(1.07);
+}
+.co-btn.warn{
+  background:#3b2710;
+  border-color:#d97706;
+  color:#fde68a;
+}
+.co-btn.danger{
+  background:#421821;
+  border-color:#dc2626;
+  color:#fecaca;
+}
+.co-btn.sm{
+  padding:5px 10px;
+  font-size:12px;
+}
+.co-btn:disabled{
+  opacity:.42;
+  pointer-events:none;
+}
+
+.co-toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+  background:#131f2d;
+  border:1px solid #24374b;
+  border-radius:11px;
+  padding:10px 13px;
+  margin-bottom:12px;
+  font-size:12.5px;
+  color:#c5d8e8;
+}
+.co-toolbar label{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+.co-toolbar select,
+.co-toolbar input[type="number"]{
+  background:#091019;
+  border:1px solid #2f465e;
+  border-radius:7px;
+  color:#f4faff;
+  padding:4px 8px;
+  font-size:12.5px;
+}
+.co-toolbar input[type="number"]{
+  width:56px;
+  text-align:center;
+}
+
+/* ==================== Tab 1: 今日科學練琴課表 ==================== */
+.co-diag-strip{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  margin-bottom:12px;
+  padding:10px 13px;
+  border-radius:11px;
+  background:linear-gradient(135deg,#13262e 0%,#161f33 100%);
+  border:1px solid #274254;
+}
+.co-weak-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 10px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:700;
+  background:rgba(245,158,11,.15);
+  border:1px solid rgba(251,191,36,.38);
+  color:#fde68a;
+}
+.co-weak-chip.ok{
+  background:rgba(16,185,129,.16);
+  border-color:rgba(52,211,153,.4);
+  color:#a7f3d0;
+}
+
+.co-prog-row{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:12px;
+  font-size:12.5px;
+  color:#b6cde0;
+}
+.co-prog-track{
+  flex:1;
+  height:9px;
+  border-radius:999px;
+  background:#091018;
+  border:1px solid #1e2f42;
+  overflow:hidden;
+}
+.co-prog-fill{
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#14b8a6,#38bdf8,#a78bfa);
+  transition:width .25s ease;
+}
+
+.co-plan-list{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.co-task-card{
+  background:#14202e;
+  border:1px solid #25394e;
+  border-left:4px solid #14b8a6;
+  border-radius:12px;
+  padding:12px 14px;
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:10px 14px;
+  align-items:center;
+  transition:border-color .15s,background .15s;
+}
+.co-task-card.phase-drill{ border-left-color:#38bdf8; }
+.co-task-card.phase-chain{ border-left-color:#a78bfa; }
+.co-task-card.phase-check{ border-left-color:#f59e0b; }
+.co-task-card.done{
+  opacity:.78;
+  border-color:#1f5e4b;
+  background:#112322;
+}
+.co-task-top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:7px;
+  margin-bottom:4px;
+}
+.co-phase-tag{
+  font-size:11px;
+  font-weight:800;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(20,184,166,.18);
+  color:#5eead4;
+  border:1px solid rgba(45,212,191,.35);
+}
+.co-task-card.phase-drill .co-phase-tag{ background:rgba(56,189,248,.18); color:#bae6fd; border-color:rgba(56,189,248,.38); }
+.co-task-card.phase-chain .co-phase-tag{ background:rgba(167,139,250,.18); color:#ddd6fe; border-color:rgba(167,139,250,.38); }
+.co-task-card.phase-check .co-phase-tag{ background:rgba(245,158,11,.18); color:#fde68a; border-color:rgba(251,191,36,.38); }
+
+.co-task-title{
+  font-size:14.5px;
+  font-weight:800;
+  color:#f1f9ff;
+}
+.co-task-meta{
+  font-size:12px;
+  color:#8ea9bf;
+}
+.co-task-why{
+  font-size:12.5px;
+  color:#c5d8e8;
+  line-height:1.48;
+  margin-bottom:6px;
+}
+.co-task-bar{
+  height:6px;
+  max-width:340px;
+  border-radius:999px;
+  background:#091018;
+  overflow:hidden;
+}
+.co-task-bar i{
+  display:block;
+  height:100%;
+  background:linear-gradient(90deg,#14b8a6,#38bdf8);
+  transition:width .2s ease;
+}
+.co-task-actions{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  align-items:flex-end;
+}
+
+/* ==================== Tab 2: 示範－模仿 (Listen & Echo) ==================== */
+.co-stage-box{
+  background:#080e16;
+  border:1px solid #22354a;
+  border-radius:12px;
+  padding:10px 12px;
+  margin-bottom:12px;
+}
+.co-stage-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-bottom:8px;
+}
+.co-phase-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 11px;
+  border-radius:999px;
+  font-size:12.5px;
+  font-weight:800;
+  background:#162738;
+  color:#bae6fd;
+  border:1px solid #2d4c6b;
+}
+.co-phase-pill.demo{ background:rgba(56,189,248,.22); border-color:#38bdf8; color:#e0f2fe; }
+.co-phase-pill.count{ background:rgba(245,158,11,.22); border-color:#fbbf24; color:#fef3c7; }
+.co-phase-pill.echo{ background:rgba(16,185,129,.22); border-color:#34d399; color:#d1fae5; }
+
+.co-canvas{
+  width:100%;
+  height:230px;
+  display:block;
+  border-radius:8px;
+  background:#050a11;
+  cursor:pointer;
+}
+
+.co-sim-grid{
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:10px;
+  margin-top:10px;
+}
+.co-sim-card{
+  background:#13202e;
+  border:1px solid #253a4f;
+  border-radius:10px;
+  padding:9px 11px;
+  text-align:center;
+}
+.co-sim-card small{
+  display:block;
+  font-size:11.5px;
+  color:#8da6bb;
+  margin-bottom:3px;
+}
+.co-sim-card b{
+  font-size:18px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+  color:#e2f8f2;
+}
+.co-sim-card.lamp-pass{
+  background:rgba(16,185,129,.18);
+  border-color:#34d399;
+}
+.co-sim-card.lamp-near{
+  background:rgba(245,158,11,.18);
+  border-color:#fbbf24;
+}
+.co-sim-card.lamp-fail{
+  background:rgba(239,68,68,.16);
+  border-color:#f87171;
+}
+
+.co-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:3px 9px;
+  border-radius:999px;
+  font-size:11.5px;
+  background:#162535;
+  color:#a8bfd1;
+  border:1px solid #283f56;
+}
+.co-badge.ok{
+  background:rgba(16,185,129,.18);
+  border-color:#34d399;
+  color:#a7f3d0;
+  font-weight:700;
+}
+.co-mic-meter{
+  display:inline-block;
+  width:56px;
+  height:8px;
+  border-radius:999px;
+  background:#081018;
+  border:1px solid #25384d;
+  overflow:hidden;
+  vertical-align:middle;
+}
+.co-mic-meter i{
+  display:block;
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#10b981,#f59e0b,#ef4444);
+}
+
+/* ==================== Tab 3: 倒推串連 ＋ 3 連過關法 ==================== */
+.co-chain-board{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  margin-bottom:12px;
+}
+.co-chain-panel{
+  background:#131f2e;
+  border:1px solid #24384e;
+  border-radius:11px;
+  padding:11px 13px;
+}
+.co-chain-panel h4{
+  margin:0 0 8px;
+  font-size:13px;
+  font-weight:800;
+  color:#d8eefe;
+}
+
+.co-stage-pills{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.co-stage-pill{
+  padding:5px 10px;
+  border-radius:8px;
+  border:1px solid #2a4057;
+  background:#0c1520;
+  color:#95aec2;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+.co-stage-pill.cur{
+  background:linear-gradient(135deg,#6366f1 0%,#38bdf8 100%);
+  border-color:#818cf8;
+  color:#071026;
+}
+.co-stage-pill.done{
+  background:rgba(16,185,129,.18);
+  border-color:#34d399;
+  color:#a7f3d0;
+}
+
+.co-stars-row{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+}
+.co-stars{
+  display:inline-flex;
+  gap:8px;
+  align-items:center;
+}
+.co-star{
+  width:36px;
+  height:36px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  font-size:19px;
+  background:#09111a;
+  border:2px solid #2c435a;
+  color:#465d73;
+  transition:transform .18s,background .18s,border-color .18s,color .18s;
+}
+.co-star.lit{
+  background:rgba(250,204,21,.22);
+  border-color:#facc15;
+  color:#fde047;
+  transform:scale(1.08);
+  box-shadow:0 0 12px rgba(250,204,21,.35);
+}
+
+.co-ladder{
+  display:inline-flex;
+  gap:5px;
+  flex-wrap:wrap;
+  margin-top:8px;
+}
+.co-rung{
+  padding:3px 9px;
+  border-radius:999px;
+  font-size:11.5px;
+  font-weight:700;
+  background:#0b131c;
+  border:1px solid #25394f;
+  color:#8da6bb;
+}
+.co-rung.cur{
+  background:rgba(56,189,248,.22);
+  border-color:#38bdf8;
+  color:#e0f2fe;
+}
+.co-rung.done{
+  background:rgba(16,185,129,.18);
+  border-color:#34d399;
+  color:#a7f3d0;
+}
+
+/* 單元測試檢驗箱 */
+.co-test-box{
+  margin-top:10px;
+  padding:10px 12px;
+  border-radius:10px;
+  background:#0a121b;
+  border:1px solid #2b4257;
+  font-size:12px;
+  color:#dbe7f0;
+}
+.co-test-box[hidden]{ display:none !important; }
+.co-test-tbl{
+  width:100%;
+  border-collapse:collapse;
+  margin-top:6px;
+  font-size:11.5px;
+}
+.co-test-tbl th,
+.co-test-tbl td{
+  padding:5px 7px;
+  border-bottom:1px solid #1f3142;
+  text-align:left;
+}
+.co-test-tbl th{ color:#5eead4; font-weight:700; }
+.co-ok{ color:#34d399; font-weight:700; }
+.co-err{ color:#f87171; font-weight:700; }
+
+.co-foot{
+  flex:none;
+  border-top:1px solid #223346;
+  padding:10px 18px;
+  background:#0b121a;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  font-size:12px;
+  color:#8da5ba;
+}
+
+@media (max-width:860px){
+  .co-sim-grid{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .co-chain-board{ grid-template-columns:1fr; }
+  .co-task-card{ grid-template-columns:1fr; }
+  .co-task-actions{ flex-direction:row; justify-content:flex-start; }
+}

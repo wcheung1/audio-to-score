@@ -33,6 +33,11 @@ window.Assess = (() => {
 
   const $a = id => document.getElementById(id);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function applySwingQ(q, swingRatio, beatType) {
+    if (!swingRatio || beatType === 8) return q;
+    const b = Math.floor(q + 1e-9), x = q - b;
+    return b + (x < 0.5 ? x * 2 * swingRatio : swingRatio + (x - 0.5) * 2 * (1 - swingRatio));
+  }
   const esc = s => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
   function median(arr) {
@@ -149,7 +154,9 @@ window.Assess = (() => {
           e,
           bar,
           vel: expVel,
-          dynMark: nm || null
+          dynMark: nm || null,
+          stacc: !!n.stacc,
+          orn: n.orn || null
         });
       }
     };
@@ -161,10 +168,13 @@ window.Assess = (() => {
       title: S.title || '未命名',
       bpm: V.bpm || 100,
       B,
+      swing: (V.swing && !(V.meter && V.meter.beatType === 8)) ? V.swing : 0,
+      meterBeatType: (V.meter && V.meter.beatType) || 4,
       totalBars,
       range: [a, b],
       hand: hand || 'both',
       dyn: (V.dyn || []).slice(),
+      chords: (V.chords || []).slice(),
       barDynVel,
       barDynMark,
       targets
@@ -282,14 +292,30 @@ window.Assess = (() => {
     for (const pt of byQ.values()) stepPoints.push(pt);
     stepPoints.sort((a, b) => a.q - b.q);
 
+    const swingRatio = (payload.swing && payload.meterBeatType !== 8) ? payload.swing : 0;
     const isMs = payload.source === 'practice';
     const intervals = [];
+    const swingPairRatios = [];
     let stallCount = 0;
     for (let i = 1; i < stepPoints.length; i++) {
       const a = stepPoints[i - 1], b = stepPoints[i];
-      const dq = b.q - a.q;
+      const dq = applySwingQ(b.q, swingRatio, payload.meterBeatType) - applySwingQ(a.q, swingRatio, payload.meterBeatType);
       const dtSec = isMs ? (b.t - a.t) / 1000 : (b.t - a.t);
       if (dq < 0.08 || dtSec <= 0.015) continue;
+
+      if (swingRatio > 0 && i + 1 < stepPoints.length) {
+        const c = stepPoints[i + 1];
+        const onBeatA = Math.abs(a.q - Math.round(a.q)) < 0.06;
+        const rawAB = b.q - a.q, rawBC = c.q - b.q;
+        if (onBeatA && Math.abs(rawAB - 0.5) < 0.06 && Math.abs(rawBC - 0.5) < 0.06) {
+          const dtAB = isMs ? (b.t - a.t) / 1000 : (b.t - a.t);
+          const dtAC = isMs ? (c.t - a.t) / 1000 : (c.t - a.t);
+          if (dtAB > 0.04 && dtAC > dtAB + 0.04 && dtAC < refSpq * 2.1) {
+            const sr = dtAB / dtAC;
+            if (sr >= 0.35 && sr <= 0.82) swingPairRatios.push(sr);
+          }
+        }
+      }
       const localSpq = dtSec / dq;
       const expectedSec = dq * refSpq;
       const isStall = (dtSec > Math.max(1.25, expectedSec * 2.35)) && (dtSec - expectedSec > 0.9);
@@ -383,6 +409,12 @@ window.Assess = (() => {
     } else {
       const rawRhythm = 100 - (avgJitter * 145) - (badRatio * 34) - tempoDtPenalty;
       rhythmScore = Math.round(clamp(isWait ? (rawRhythm + 6) : rawRhythm, 15, 100));
+    }
+    const swingTargetPct = swingRatio > 0 ? Math.round(swingRatio * 100) : 0;
+    const actualSwingPct = swingPairRatios.length >= 2 ? Math.round(median(swingPairRatios) * 100) : null;
+    const swingTooStraight = !!(swingTargetPct >= 62 && actualSwingPct != null && actualSwingPct < 56);
+    if (swingTooStraight) {
+      rhythmScore = Math.max(15, rhythmScore - 6);
     }
 
     // 3. 力度層次（Dynamics）
@@ -560,6 +592,9 @@ window.Assess = (() => {
         rushCount,
         dragCount,
         avgJitterPct,
+        swingTargetPct,
+        actualSwingPct,
+        swingTooStraight,
         dynRange: Math.round(dynRange),
         dynCorr: dynCorr != null ? Math.round(dynCorr * 100) : null,
         dynamicsNote,
@@ -577,6 +612,12 @@ window.Assess = (() => {
     };
 
     report.advice = generateTeacherAdvice(report);
+    if (window.ExamScorer && typeof ExamScorer.enrichReport === 'function') {
+      ExamScorer.enrichReport(report, payload);
+    }
+    if (window.ExamReport && typeof ExamReport.analyzeMusicalArch === 'function') {
+      report.musicalArch = ExamReport.analyzeMusicalArch(payload, report);
+    }
     return report;
   }
 
@@ -683,6 +724,19 @@ window.Assess = (() => {
         kind: 'ok',
         text: `整體表現非常出色（總分 ${rep.total} 分）！可以試下開啟「自動遞增速 (+5%)」挑戰原速甚至 105% 速度鞏固肌肉記憶。`
       });
+    }
+    if (rep.metrics && rep.metrics.swingTargetPct > 0) {
+      if (rep.metrics.swingTooStraight) {
+        tips.unshift({
+          kind: 'warn',
+          text: `🎷 呢首係 Swing 搖擺曲目（目標 ${rep.metrics.swingTargetPct}% 長–短律動），目前八分音符實測約 ${rep.metrics.actualSwingPct}%（偏平均直拍）；建議拉長每拍第一粒八分、第二粒短促輕彈出「Da-doo, Da-doo」爵士搖擺感！`
+        });
+      } else if (rep.metrics.actualSwingPct != null) {
+        tips.push({
+          kind: 'ok',
+          text: `🎷 Swing 搖擺律動到位！八分音符實測比例 ${rep.metrics.actualSwingPct}%（目標 ${rep.metrics.swingTargetPct}%），系統已按搖擺拍點精準評分，無任何拖拍誤判！`
+        });
+      }
     }
     return tips.slice(0, 5);
   }
@@ -1127,8 +1181,11 @@ window.Assess = (() => {
       range: scoreCtx.range,
       bpm: scoreCtx.bpm,
       B: scoreCtx.B,
+      swing: scoreCtx.swing || 0,
+      meterBeatType: scoreCtx.meterBeatType || 4,
       totalBars: scoreCtx.totalBars,
       dyn: scoreCtx.dyn,
+      chords: scoreCtx.chords || [],
       skips: 0,
       targets: scoreCtx.targets,
       events,
@@ -1143,8 +1200,13 @@ window.Assess = (() => {
     const buf = await file.arrayBuffer();
     const midi = new Midi(buf);
     const played = [];
+    const rawPedal = [];
     for (const tr of midi.tracks) {
       if (tr.channel === 9 || (tr.instrument && tr.instrument.percussion)) continue;
+      const cc64 = tr.controlChanges && tr.controlChanges[64];
+      if (Array.isArray(cc64)) {
+        for (const ev of cc64) rawPedal.push({ t: ev.time, val: Math.round((ev.value || 0) * 127), down: (ev.value || 0) >= 0.5 });
+      }
       for (const n of tr.notes) {
         played.push({
           pitch: n.midi,
@@ -1176,7 +1238,8 @@ window.Assess = (() => {
     const events = [];
 
     for (const tn of targets) {
-      const expT = tn.q * estSpq + rollingOffset;
+      const swQ = applySwingQ(tn.q, scoreCtx.swing || 0, scoreCtx.meterBeatType || 4);
+      const expT = swQ * estSpq + rollingOffset;
       const winSec = Math.max(0.28, estSpq * 0.75);
       let best = null, bestDist = Infinity;
       for (const pn of played) {
@@ -1192,7 +1255,7 @@ window.Assess = (() => {
       if (best) {
         best.used = true;
         const dtMs = Math.round((best.t - expT) * 1000);
-        rollingOffset = rollingOffset * 0.78 + (best.t - tn.q * estSpq) * 0.22;
+        rollingOffset = rollingOffset * 0.78 + (best.t - swQ * estSpq) * 0.22;
         events.push({
           t: best.t,
           mode: 'tempo',
@@ -1205,6 +1268,9 @@ window.Assess = (() => {
           played: best.pitch,
           dtMs,
           vel: best.vel,
+          heldMs: Math.round(best.dur * 1000),
+          stacc: !!tn.stacc,
+          orn: tn.orn || null,
           ok: true,
           source: 'midi'
         });
@@ -1289,8 +1355,15 @@ window.Assess = (() => {
       range: scoreCtx.range,
       bpm: scoreCtx.bpm,
       B: scoreCtx.B,
+      swing: scoreCtx.swing || 0,
+      meterBeatType: scoreCtx.meterBeatType || 4,
       totalBars: scoreCtx.totalBars,
       dyn: scoreCtx.dyn,
+      chords: scoreCtx.chords || [],
+      pedalEvents: rawPedal.map(pe => {
+        const qEst = Math.max(0, (pe.t - rollingOffset) / estSpq);
+        return { t: pe.t, q: qEst, bar: Math.max(0, Math.min(scoreCtx.totalBars - 1, Math.floor(qEst / (scoreCtx.B || 4)))), val: pe.val, down: pe.down };
+      }),
       skips: 0,
       targets,
       events,
@@ -1331,7 +1404,22 @@ window.Assess = (() => {
       sourceLabel: rep.sourceLabel,
       hand: rep.hand,
       speed: rep.speed,
-      range: rep.range
+      range: rep.range,
+      stalls: (rep.metrics && rep.metrics.stallCount) || 0,
+      abrsmScore: (rep.exam && rep.exam.abrsm) ? rep.exam.abrsm.score : null,
+      compScore: (rep.exam && rep.exam.comp) ? rep.exam.comp.score : null,
+      tech: (rep.exam && rep.exam.tech) ? {
+        voicing: rep.exam.tech.voicing.available ? rep.exam.tech.voicing.score : null,
+        articulation: rep.exam.tech.articulation.available ? rep.exam.tech.articulation.score : null,
+        handSync: rep.exam.tech.handSync.available ? rep.exam.tech.handSync.score : null,
+        pedal: rep.exam.tech.pedal.available ? rep.exam.tech.pedal.score : null
+      } : null,
+      arch: rep.musicalArch ? {
+        tapering: rep.musicalArch.tapering && rep.musicalArch.tapering.available ? rep.musicalArch.tapering.score : null,
+        climax: rep.musicalArch.climax && rep.musicalArch.climax.available ? rep.musicalArch.climax.score : null,
+        evenness: rep.musicalArch.evenness && rep.musicalArch.evenness.available ? rep.musicalArch.evenness.score : null,
+        heavyLhCount: (rep.musicalArch.heavyLhBars || []).length
+      } : null
     });
     saveHistory(hist);
   }
@@ -1394,7 +1482,7 @@ window.Assess = (() => {
     const cx = w / 2;
     const cy = h / 2 + 8;
     const R = Math.min(w, h) * 0.34;
-    const axes = [
+    const axes = Array.isArray(dims) ? dims : [
       { key: 'pitch', label: '音準準確', val: dims.pitch || 0 },
       { key: 'rhythm', label: '節奏穩定', val: dims.rhythm || 0 },
       { key: 'dynamics', label: '力度層次', val: dims.dynamics || 0 },
@@ -1704,6 +1792,7 @@ window.Assess = (() => {
             <button type="button" class="as-btn sm" id="asExportReportBtn" hidden>💾 下載本次報告 JSON</button>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="as-btn" id="asOpenCoachBtn" title="根據今次報告生成今日科學練琴課表、示範模仿同倒推 3 連過關訓練">🎓 AI 鋼琴教練</button>
             <button type="button" class="as-btn primary" id="asContinuePracticeBtn" hidden>▶ 繼續練琴</button>
             <button type="button" class="as-btn" id="asFootClose">關閉</button>
           </div>
@@ -1777,6 +1866,12 @@ window.Assess = (() => {
       );
     };
 
+    if ($a('asOpenCoachBtn')) {
+      $a('asOpenCoachBtn').onclick = () => {
+        close();
+        if (window.Coach && typeof Coach.open === 'function') Coach.open('plan');
+      };
+    }
     $a('asContinuePracticeBtn').onclick = () => {
       close();
       if (window.Practice) {
@@ -1935,6 +2030,7 @@ window.Assess = (() => {
       if (emptyEl) emptyEl.hidden = false;
       if (contentEl) contentEl.hidden = true;
       if ($a('asExportReportBtn')) $a('asExportReportBtn').hidden = true;
+      if ($a('erPdfBtn')) $a('erPdfBtn').hidden = true;
       if ($a('asContinuePracticeBtn')) $a('asContinuePracticeBtn').hidden = true;
       return;
     }
@@ -1984,7 +2080,8 @@ window.Assess = (() => {
           { t: `Rubato 寬容 ${m.rubatoCount || 0} 處`, c: 'info' },
           { t: `搶拍 ${m.rushCount || 0}`, c: (m.rushCount || 0) ? 'warn' : '' },
           { t: `拖拍 ${m.dragCount || 0}`, c: (m.dragCount || 0) ? 'warn' : '' },
-          { t: `局部抖動 ±${m.avgJitterPct || 0}%`, c: '' }
+          { t: `局部抖動 ±${m.avgJitterPct || 0}%`, c: '' },
+          ...(m.swingTargetPct ? [{ t: m.actualSwingPct != null ? `🎷 Swing 實測 ${m.actualSwingPct}%（目標 ${m.swingTargetPct}%）` : `🎷 Swing ${m.swingTargetPct}% 判定中`, c: m.swingTooStraight ? 'warn' : 'ok' }] : [])
         ]
       },
       {
@@ -2089,9 +2186,16 @@ window.Assess = (() => {
     }
 
     setTimeout(() => drawRadarChart($a('asRadarCanvas'), rep.dims), 20);
+    if (window.ExamScorer && typeof ExamScorer.onRenderReport === 'function') {
+      ExamScorer.onRenderReport(rep, state.rawPayload, { drawRadar: drawRadarChart, jumpPracticeBar });
+    }
+    if (window.ExamReport && typeof ExamReport.onRenderReport === 'function') {
+      ExamReport.onRenderReport(rep, state.rawPayload, { drawRadar: drawRadarChart, jumpPracticeBar });
+    }
   }
 
   function renderHistory() {
+    if (window.CoachProfile && typeof CoachProfile.onAssessHistoryRender === 'function') CoachProfile.onAssessHistoryRender();
     const hist = loadHistory();
     const sel = $a('asHistSongSel');
     if (!sel) return;
@@ -2197,6 +2301,9 @@ window.Assess = (() => {
       open('report');
       renderReport();
     }
+    if (o.oneTakeExam && window.CoachProfile && typeof CoachProfile.onOneTakeFinished === 'function') {
+      CoachProfile.onOneTakeFinished(state.currentReport, o.oneTakeExam);
+    }
   }
 
   function openReportFromPractice() {
@@ -2249,6 +2356,8 @@ window.Assess = (() => {
     openReportFromPractice,
     onPracticePassDone,
     evaluatePerformance,
+    refreshReportView: renderReport,
+    jumpPracticeBar,
     getLastReport() { return state.currentReport; },
     getHistory: loadHistory
   };
