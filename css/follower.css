@@ -619,9 +619,9 @@ body.following .sheet{
 }
 
 /* 細芒手機／平板支援 */
+body.following:not(.pure-mode) .controls{ display:flex !important; }
+body.following:not(.pure-mode) .controls > .flbar{ display:flex !important; }
 @media (max-width:760px), (max-height:560px){
-  body.following .controls{ display:flex !important; }
-  body.following .controls > .flbar{ display:flex !important; }
   .fl-grp{ border-right:0; padding-right:0; }
   .fl-hint{ margin-left:0; }
   .st-jp-line{ grid-template-columns:repeat(2, minmax(0, 1fr)); }

@@ -317,9 +317,10 @@ body.pr-pick-ab #paper svg{
 }
 
 /* 細芒手機／平板支援：開咗陪練模式時確保控制列顯示 */
+/* 確保非純淨模式下開咗陪練就顯示陪練列；進入純淨全螢幕模式時徹底收起 */
+body.practicing:not(.pure-mode) .controls{ display:flex !important; }
+body.practicing:not(.pure-mode) .controls > .prbar{ display:flex !important; }
 @media (max-width:760px), (max-height:560px){
-  body.practicing .controls{ display:flex !important; }
-  body.practicing .controls > .prbar{ display:flex !important; }
   .pr-grp{ border-right:0; padding-right:0; }
   .pr-stats{ margin-left:0; }
 }

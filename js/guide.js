@@ -15,6 +15,71 @@ window.UserGuide = (() => {
 
   const ITEMS = [
     {
+      cat: 'audio',
+      ver: 'v54 新增',
+      verCls: 'new',
+      title: '🎭 演奏表現力引擎 ＋ 表情／副標題／提醒臨時記號全還原 ＋ 左右手獨立強弱',
+      where: '「⚙ 樂譜與指法 ▾ → 副標題／譜面符號 ▾」／「✎ 編輯譜 → 提醒 ♯♮♭ · 表情字」',
+      summary: '100% 呈現並可編輯副標題、所有表情與速度文字（Andantino、cantabile、dolce、cresc.、sub.、broader…）同提醒性臨時記號（如調內 ♯／♮），更升級左右手獨立強弱軌道同演奏表現力引擎，匯出 MusicXML 完全無損！',
+      steps: [
+        '匯入任何帶有表情字、副標題或提醒性臨時記號嘅 MusicXML（例如《A Little Song》v3 修正版），系統會自動喺譜面畫出副標題、所有表情字同提醒性 ♯／♮（如第 14 節左手 F♯、第 4 節右手還原 D♮）。',
+        '撳播放即可聽出全新演奏表現力：左右手獨立強弱分層（如第 5 節左手 mf cantabile 溫暖歌唱、右手 p 輕托和弦；第 13 節突然跌落右手 p／左手 pp sub.）、dolce 柔和濾波音色，以及第 15–17 節 broader 自然寬廣放慢收尾！',
+        '想自己改字或加記號？喺「⚙ 樂譜與指法 ▾」改「副標題」，或入「✎ 編輯譜」揀音符用「表情字」選單加入預設／自訂表情、用「提醒 ♯♮♭」開關提醒記號；匯出 MusicXML 會完整保留作曲家、副標題、表情字同所有提醒記號。'
+      ],
+      tip: '喺「⚙ 樂譜與指法 ▾ → 譜面符號 ▾」可以隨時開關「表情／速度字」同「提醒臨時記號」顯示；陪練跟拍時為確保節拍評分公平，會自動維持穩定節拍。',
+      keywords: '副標題 表情字 速度文字 Andantino cantabile dolce cresc sub broader rit 提醒臨時記號 左右手獨立強弱 表現力 無損匯出 v54',
+      action: null
+    },
+    {
+      cat: 'score',
+      ver: 'v53 新增',
+      verCls: 'new',
+      title: '👁️ AI 視覺校對官原生支援 DeepSeek V4.1 Flash (deepseek-flash) ＋ Gemini 雙通道',
+      where: '電腦本機 6_Scan_to_Score.bat → AI 視覺校對選單（2 / 3 / 4）',
+      summary: '除咗免費離線雙引擎防污染融合（v52）外，AI 視覺校對官現已原生接入 DeepSeek V4.1 Flash（deepseek-flash）並保留 Gemini Vision；貼上金鑰按前綴自動識別供應商，純 Python 標準庫零額外安裝！',
+      steps: [
+        '雙擊 6_Scan_to_Score.bat 揀選樂譜 PDF 或圖片 → 辨識引擎按 Enter 用預設「1 = 🧠 雙引擎智能融合」。',
+        '問係咪啟用「v53 可選 AI 視覺校對官」時：按 Enter（1）保持 100% 免費離線；揀「2」使用已存金鑰校對；揀「3」首次設定或切換本機金鑰。',
+        '貼上金鑰即自動識別：sk- 開頭自動切換 DeepSeek V4.1 Flash（deepseek-flash）；AIza 開頭自動切換 Google Gemini Vision（gemini-2.5-flash），亦可按 m／c 自訂模型或 OpenAI 相容端點。',
+        '完成後自動產出「*_AI校對版.musicxml」同標明供應商／模型嘅「*_AI校對修改清單.txt」，寫回前全經五道結構守衛把關，唔合格小節自動回退！'
+      ],
+      tip: '🔒 安全提示：API Key 只儲存在本機電腦 tools/.omr_ai_key.local.json，已列入 .gitignore 保護，同步上 GitHub 時絕對唔會外洩；隨時可喺 6 號工具選「4」一鍵清除所有本機金鑰。',
+      keywords: 'DeepSeek deepseek-flash V4.1 Flash Gemini Vision AI 視覺校對 6_Scan_to_Score API Key sk- AIza 結構守衛 安全 gitignore v53',
+      action: null
+    },
+    {
+      cat: 'score',
+      ver: 'v52 新增',
+      verCls: 'new',
+      title: '🎼 雙手高音譜號初始匯入修復 ＋ 雙引擎掃譜防污染強化',
+      where: '匯入 MusicXML ／ 6_Scan_to_Score.bat 雙引擎智能融合',
+      summary: '修復第 1 小節左手高音譜號（或右手低音譜號）匯入顯示問題，並升級本機雙引擎離線融合演算法，全面攔截跨和弦假連結線、保護三音和弦全體連結線、過濾鉛筆雜訊假強弱並補抓遺漏速度與表情！',
+      steps: [
+        '雙手高音譜號原樣呈現：匯入像 Kabalevsky《A Little Song》呢類第 1 小節左手用高音譜號嘅樂譜時，左手會自動以高音譜號清晰顯示，唔再變低音譜號疊滿上加線，匯出 MusicXML 亦完全一致。',
+        '雙引擎防污染融合（6_Scan_to_Score.bat）：由 Audiveris 轉移連結線前會驗證 homr 骨幹時間軸係咪真正相鄰同音，徹底杜絕跨越中間和弦誤貼假連結線。',
+        '優先完成 homr 和弦 Slur→Tie 修復，再由 Audiveris 補漏；同時過濾 Audiveris 喺損壞聲部或鉛筆雜訊位誤認嘅假 pp/p，並從版面文字自動搶救遺漏嘅速度（如 c.88）與表情記號（如 mf cantabile）。'
+      ],
+      tip: '切換新曲目時亦會自動清除上一首歌嘅譜號設定，確保唔會串譜。',
+      keywords: '高音譜號 低音譜號 初始譜號 雙引擎 融合 防污染 連結線 強弱 掃譜 v52',
+      action: null
+    },
+    {
+      cat: 'practice',
+      ver: 'v51 新增',
+      verCls: 'new',
+      title: '📺 陪練開始自動全螢幕 ＋ 精簡分組頂欄 ＋ 電鋼琴 MIDI 直接寫譜',
+      where: '頂部「📂 開譜 / 錄音 ▾」「🎹 練習與測評 ▾」「🎨 寫譜與創作 ▾」「⚙ 樂譜與指法 ▾」',
+      summary: '頂部所有功能按用途整潔分組收合、樂譜設定變成一鍵展開抽屜；陪練一按開始自動收起上下全部 bar；接上 Roland 等 USB 電鋼琴更可直接喺「新樂譜／編輯譜」彈琴寫五線譜！',
+      steps: [
+        '陪練自動全螢幕：入「🎯 陪練模式」設好速度同模式，確認勾選「📺 開始自動收起介面」（預設已開），一按「▶ 開始陪練」即自動隱藏上下全部 bar；按空白鍵暫停或點右下角「▴ 展開底欄」即刻彈返出嚟。',
+        '頂部精簡收合：平時畫面只有一條極簡頂欄；需要調速度、Swing、動態對比或補齊全部指法時，撳「⚙ 樂譜與指法 ▾」即展開 3 組設定，撳入面「✨ 補齊全部指法」一鍵幫全曲每粒音加上 1–5 指法！',
+        '用數碼鋼琴寫新五線譜：揀「📂 開譜 / 錄音 ▾ → 📄 新樂譜」建空白譜，編輯列見到綠色「🎹 已連接：F701…」即可直接彈電鋼琴逐粒寫音（同時按幾粒自動寫和弦）；如果想跟拍子機即時雙手錄譜，揀「🎨 寫譜與創作 ▾ → ⌨️ 電鋼琴 / 鍵盤錄譜」。'
+      ],
+      tip: '用 Roland 電鋼琴喇叭彈琴寫譜時，可以保持「出聲 / 電腦出聲」唔剔選，避免電腦同電鋼琴同時出雙重聲。',
+      keywords: '自動收起 全螢幕 分組 頂欄 抽屜 電鋼琴 MIDI 寫譜 編輯譜 錄譜 補齊全部指法 v51',
+      action: null
+    },
+    {
       cat: 'score',
       ver: 'v50 新增',
       verCls: 'new',
@@ -244,7 +309,7 @@ window.UserGuide = (() => {
         '1_Open_Web.bat：開本機小伺服器打開網頁（開咪同用 AI 模型必用，唔使裝 Python）。',
         '2_Install_HQ_Tool.bat：安裝高質 AI 扒譜同 7 號工具所需嘅獨立 Python 環境（只裝一次）。',
         '3_HQ_Transcribe.bat：高質離線歌曲扒譜（純鋼琴／抽鋼琴／任何樂器／6 聲部分部／清唱）。',
-        '5_Install_Scan_Tool.bat & 6_Scan_to_Score.bat（v45 雙引擎智能融合 ＋ v46 可選 Gemini Vision AI 視覺校對）：PDF／手機相掃描變 MusicXML＋MIDI。',
+        '5_Install_Scan_Tool.bat & 6_Scan_to_Score.bat（v52 雙引擎防污染融合 ＋ v53 可選 DeepSeek V4.1 Flash / Gemini Vision AI 視覺校對）：PDF／手機相掃描變 MusicXML＋MIDI。',
         '7_Audio_Align_and_Fix.bat：揀 [1] 輸出 .align.json 俾網頁匯入做大師對齊；揀 [2] 幫真實錄音做頻譜降噪、暖聲 EQ、音樂廳殘響同跑音修補。'
       ],
       tip: '唔想裝 Python 嘅話，網頁版已經內建咗純瀏覽器版對齊同修音，照樣即開即用！',
@@ -360,7 +425,7 @@ window.UserGuide = (() => {
         <div class="gd-head">
           <div class="gd-head-top">
             <div>
-              <h2>❓ Music Editor v50 功能說明與操作速查</h2>
+              <h2>❓ Music Editor v54 功能說明與操作速查</h2>
               <div class="gd-head-sub">搵唔到某個功能點玩？打關鍵字搜尋或撳分類，每張卡都附有步驟同「一鍵直達」按鈕。</div>
             </div>
             <button type="button" class="gd-btn" id="gdClose">✕ 關閉（Esc）</button>

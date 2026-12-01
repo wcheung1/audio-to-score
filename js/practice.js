@@ -17,7 +17,9 @@ window.Practice = (() => {
     waitFlow: 'smart',    // 'smart'（智能容錯跟進） | 'flow'（順流不停頓） | 'strict'（嚴格死等）
     hand: 'both',         // 'both' | 'rh' | 'lh'
     speed: 1.0,
-    countIn: true,        // 跟拍模式預備拍 1 小節
+    countIn: true,
+    autoPure: (()=>{ try{ const v=localStorage.getItem('os.prAutoPure'); return v===null?true:v==='1'; }catch(e){ return true; } })(),
+    _pureByStart: false,        // 跟拍模式預備拍 1 小節
     guideSound: false,    // 跟拍模式是否細聲保留引導音
     loopOn: false,
     loopA: 1,             // 1-indexed bar
@@ -150,6 +152,7 @@ window.Practice = (() => {
           <button type="button" class="pr-btn" id="prSkipStep" title="跳過目前呢粒音（標記漏彈並前進，快捷鍵 →）">⏭ 跳過</button>
           <label id="prGuideWrap" title="跟拍時細聲保留原譜引導音（唔開就靜音你練緊嗰隻手）"><input type="checkbox" id="prGuide"> 提示音</label>
           <span class="pr-badge ok" id="prSwingBadge" hidden title="已偵測 Swing 搖擺曲目：陪練節拍與評測會自動以長–短搖擺拍點判定，唔會誤判拖拍！">🎷 Swing 67%</span>
+          <label id="prAutoPureWrap" title="一按「▶ 開始陪練」即自動收起頂部控制版面、假琴鍵同下面綠條（99% 全螢幕睇譜）；按空白鍵暫停或點右下角浮動掣即彈返出嚟"><input type="checkbox" id="prAutoPure"> 📺 開始自動收起介面</label>
         </div>
         <span style="flex:1"></span>
         <button type="button" class="pr-btn danger" id="prClose" title="退出陪練模式">✕ 退出陪練</button>
@@ -210,6 +213,13 @@ window.Practice = (() => {
     $p('prStart').onclick = () => st.running ? stopRun(false) : startRun();
     $p('prRestart').onclick = () => restartRun();
     $p('prClose').onclick = () => close();
+    if ($p('prAutoPure')) {
+      $p('prAutoPure').checked = !!st.autoPure;
+      $p('prAutoPure').onchange = e => {
+        st.autoPure = !!e.target.checked;
+        try { localStorage.setItem('os.prAutoPure', st.autoPure ? '1' : '0'); } catch (_) {}
+      };
+    }
     if ($p('prOneTakeAbortBtn')) {
       $p('prOneTakeAbortBtn').onclick = () => {
         st.oneTakeExam = null;
@@ -656,6 +666,10 @@ window.Practice = (() => {
 
     st.running = true;
     updateStartBtn();
+    if (st.autoPure && typeof window.setPureMode === 'function') {
+      st._pureByStart = true;
+      window.setPureMode(true);
+    }
 
     if (st.mode === 'wait') {
       if (S.playing) pause();
@@ -734,6 +748,10 @@ window.Practice = (() => {
     st.running = false;
     if (S.playing) pause();
     updateStartBtn();
+    if (!silent && st._pureByStart && typeof window.setPureMode === 'function') {
+      st._pureByStart = false;
+      window.setPureMode(false);
+    }
     if (!silent) setFeedback('已暫停陪練（按 Space 繼續）', 'info');
   }
 
@@ -1967,6 +1985,10 @@ window.Practice = (() => {
     st.waitDisplayQ = null;
     st.activeKeys.clear();
     S._prMute = new Set();
+    if (st._pureByStart && typeof window.setPureMode === 'function') {
+      st._pureByStart = false;
+      window.setPureMode(false);
+    }
     document.body.classList.remove('practicing');
     if ($p('practiceBar')) $p('practiceBar').hidden = true;
     if ($p('btnPractice')) $p('btnPractice').classList.remove('on');
