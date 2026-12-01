@@ -4,10 +4,11 @@
   <work>
     <work-title>A Little Song</work-title>
   </work>
+  <movement-title>No. 2 from 30 Children's Pieces, Op. 27</movement-title>
   <identification>
     <creator type="composer">D. B. Kabalevsky</creator>
     <encoding>
-      <software>Music Editor v52 (100% ABRSM Score-Verified)</software>
+      <software>Music Editor v54 (100% ABRSM Score-Verified: Subtitle, Expressions, Cautionary Accidentals &amp; Per-Staff Dynamics)</software>
       <encoding-date>2026-12-01</encoding-date>
     </encoding>
   </identification>
@@ -423,13 +424,12 @@
       <note>
         <pitch>
           <step>D</step>
-          <alter>1</alter>
           <octave>5</octave>
         </pitch>
         <duration>1</duration>
         <voice>1</voice>
         <type>eighth</type>
-        <accidental>sharp</accidental>
+        <accidental>natural</accidental>
         <staff>1</staff>
       </note>
       <note>
