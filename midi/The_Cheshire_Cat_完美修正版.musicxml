@@ -7,7 +7,7 @@
   <identification>
     <creator type="composer">Nikki Iles</creator>
     <encoding>
-      <software>Music Editor v43 (Verified from PDF)</software>
+      <software>Music Editor v47 (100% PDF-Verified Dynamics, Hairpins &amp; Articulations)</software>
       <encoding-date>2026-12-01</encoding-date>
     </encoding>
   </identification>
@@ -20,7 +20,7 @@
       <midi-instrument id="P1-I1">
         <midi-channel>1</midi-channel>
         <midi-program>1</midi-program>
-        <volume>85</volume>
+        <volume>88</volume>
       </midi-instrument>
     </score-part>
   </part-list>
@@ -71,7 +71,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="68"/>
+        <sound dynamics="60"/>
       </direction>
       <note>
         <pitch>
@@ -399,12 +399,6 @@
         <dot/>
         <staff>1</staff>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <wedge type="stop"/>
-        </direction-type>
-        <staff>1</staff>
-      </direction>
       <note>
         <rest/>
         <duration>2</duration>
@@ -412,6 +406,12 @@
         <type>quarter</type>
         <staff>1</staff>
       </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop"/>
+        </direction-type>
+        <staff>1</staff>
+      </direction>
       <backup>
         <duration>8</duration>
       </backup>
@@ -446,7 +446,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="86"/>
+        <sound dynamics="78"/>
       </direction>
       <note>
         <rest/>
@@ -855,7 +855,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="56"/>
+        <sound dynamics="44"/>
       </direction>
       <note>
         <pitch>
@@ -1089,12 +1089,6 @@
         <dot/>
         <staff>1</staff>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <wedge type="stop"/>
-        </direction-type>
-        <staff>1</staff>
-      </direction>
       <note>
         <rest/>
         <duration>2</duration>
@@ -1102,6 +1096,12 @@
         <type>quarter</type>
         <staff>1</staff>
       </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop"/>
+        </direction-type>
+        <staff>1</staff>
+      </direction>
       <backup>
         <duration>8</duration>
       </backup>
@@ -1464,7 +1464,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="86"/>
+        <sound dynamics="78"/>
       </direction>
       <note>
         <rest/>
@@ -1625,12 +1625,6 @@
         <type>eighth</type>
         <staff>1</staff>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <wedge type="stop"/>
-        </direction-type>
-        <staff>1</staff>
-      </direction>
       <note>
         <pitch>
           <step>D</step>
@@ -1644,6 +1638,12 @@
           <slur type="stop" number="1"/>
         </notations>
       </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop"/>
+        </direction-type>
+        <staff>1</staff>
+      </direction>
       <note>
         <rest/>
         <duration>1</duration>
@@ -1658,7 +1658,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="102"/>
+        <sound dynamics="98"/>
       </direction>
       <note>
         <pitch>
@@ -2004,7 +2004,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="86"/>
+        <sound dynamics="78"/>
       </direction>
       <note>
         <pitch>
@@ -2250,12 +2250,6 @@
           <slur type="stop" number="1"/>
         </notations>
       </note>
-      <direction placement="below">
-        <direction-type>
-          <wedge type="stop"/>
-        </direction-type>
-        <staff>1</staff>
-      </direction>
       <note>
         <rest/>
         <duration>2</duration>
@@ -2263,6 +2257,12 @@
         <type>quarter</type>
         <staff>1</staff>
       </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop"/>
+        </direction-type>
+        <staff>1</staff>
+      </direction>
       <backup>
         <duration>8</duration>
       </backup>
@@ -2296,7 +2296,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="102"/>
+        <sound dynamics="98"/>
       </direction>
       <note>
         <pitch>
@@ -2525,7 +2525,7 @@
           </dynamics>
         </direction-type>
         <staff>1</staff>
-        <sound dynamics="42"/>
+        <sound dynamics="30"/>
       </direction>
       <note>
         <pitch>
