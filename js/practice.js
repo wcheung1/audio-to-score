@@ -1665,7 +1665,7 @@ window.Practice = (() => {
       st.heldMidi.add(pitch);
       if (st.midiSound) {
         ensureSampler().then(() => {
-          if (sampler) try { sampler.triggerAttack(Tone.Frequency(pitch, 'midi').toNote(), Tone.immediate(), Math.max(0.2, vel / 127)); } catch (e) {}
+          if (sampler) try { if (typeof window.setPianoLiveBrightness === 'function') window.setPianoLiveBrightness(vel / 127); sampler.triggerAttack(Tone.Frequency(pitch, 'midi').toNote(), Tone.immediate(), Math.max(0.15, vel / 127)); } catch (e) {}
         });
       }
       onInput(pitch, vel / 127, true, 'midi');
@@ -1928,7 +1928,7 @@ window.Practice = (() => {
     if (bar) bar.hidden = false;
     if ($p('btnPractice')) $p('btnPractice').classList.add('on');
 
-    if (document.body.classList.contains('roll-off') && typeof setRoll === 'function') {
+    if (document.body.classList.contains('roll-off') && !document.body.classList.contains('pure-mode') && typeof setRoll === 'function') {
       setRoll('on');
     }
 
