@@ -71,7 +71,7 @@ body.ctl-open #btnCtl{background:#184a3d;border-color:#29c79f;color:#e6fff7}
 .kbdock .midi-pill{background:#eef2f6;border-color:#c9d1d9;color:#475569}
 .kbdock .midi-pill.ok{background:#dcfce7;border-color:#22c55e;color:#166534}
 body.pure-mode .score-wrap{overflow:auto !important;padding:0 !important}
-body.pure-mode .sheet{margin:4px auto !important;padding:8px 12px !important;max-width:100% !important;border-radius:6px}
+body.pure-mode .sheet{margin:4px auto !important;padding:8px 12px 68px !important;max-width:100% !important;border-radius:6px}
 .pure-float{position:fixed;right:12px;bottom:12px;z-index:88;display:none;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;border:1px solid rgba(127,240,207,.48);background:rgba(15,79,65,.54);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#e6fff7;font-size:12.5px;font-weight:700;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.35);opacity:.62;transition:opacity .16s,transform .12s,background .16s;touch-action:manipulation;user-select:none}
 .pure-float:hover,.pure-float:active{opacity:.98;background:rgba(20,104,85,.92);transform:scale(1.03)}
 .pure-float .pf-dot{width:8px;height:8px;border-radius:50%;background:#7ff0cf;box-shadow:0 0 8px #34d399;display:none}
@@ -329,7 +329,7 @@ body.kb-open .app{grid-template-rows:auto auto minmax(0,1fr) auto;height:calc(10
 
 /* score */
 .score-wrap{position:relative;overflow:auto;background:#e9ecef}
-.sheet{background:var(--paper);color:var(--ink);margin:14px auto;max-width:1200px;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.18);padding:10px 14px;min-height:200px}
+.sheet{background:var(--paper);color:var(--ink);margin:14px auto;max-width:1200px;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.18);padding:10px 14px 56px;min-height:200px}
 #paper svg .hl, #paper svg .hl path{fill:var(--accent2) !important;stroke:var(--accent2)}
 #paper svg .sel, #paper svg .sel path{fill:#2563eb !important;stroke:#2563eb}
 #paper svg .sel2, #paper svg .sel2 path{fill:#7c3aed !important;stroke:#7c3aed}
@@ -593,7 +593,7 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
           <button data-exp="abc">ABC 記譜 (.abc)<small>純文字樂譜格式</small></button>
         </div>
       </div>
-      <button class="btn" id="btnGuide" title="Music Editor v54 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
+      <button class="btn" id="btnGuide" title="Music Editor v57 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
     </div>
   </header>
 
@@ -619,6 +619,7 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
             <option value="off">唔顯示</option>
           </select>
           <button class="mini" id="btnFillAllFingers" title="一鍵即時補齊全曲每一粒音嘅 1–5 指法（保留原譜錨點唔覆蓋）" style="background:#184a3d;border-color:#29c79f;color:#e6fff7;font-weight:600">✨ 補齊全部指法</button>
+          <button class="mini" id="btnEditFingers" title="即刻打開藍色編輯列改個別音符嘅指法（揀音符後用「指法」選單或按 Alt+1~5）">✎ 手動改指法</button>
         </div>
         <div class="menu" id="symMenu"><button class="mini" id="btnSym" title="揀五線譜上面顯示邊啲符號">譜面符號 ▾</button>
           <div class="menu-pop left" id="symPop">
@@ -4095,6 +4096,20 @@ if($('btnFillAllFingers')){
     $('tstat').textContent=`✨ 已保留原譜錨點並補齊全曲共 ${total} 粒音嘅 1–5 指法！`;
   };
 }
+if($('btnEditFingers')){
+  $('btnEditFingers').onclick=()=>{
+    if(!S.arr){ alert('請先匯入或打開一份樂譜。'); return; }
+    if(document.body.classList.contains('ctl-open')){
+      document.body.classList.remove('ctl-open');
+      if($('btnCtl')) $('btnCtl').textContent='⚙ 樂譜與指法 ▾';
+    }
+    if(!S.editing) Ed.start();
+    const ei=$('editInfo');
+    if(ei) ei.textContent='✎ 改指法：點五線譜上任何一粒音（和弦可點下方音名揀單粒），再用上方「指法」選單或按 Alt+1~5 修改（Alt+0 還原智能）';
+    const ef=$('edFinger');
+    if(ef){ ef.style.outline='2px solid #34d399'; setTimeout(()=>{ ef.style.outline=''; }, 2200); }
+  };
+}
 document.querySelectorAll('[data-sym]').forEach(cb=>{ cb.checked=!!S.show[cb.dataset.sym];
   cb.onchange=()=>{ S.show[cb.dataset.sym]=cb.checked; savePrefs(); if(S.arr) renderScore(); }; });
 $('btnSym').onclick=e=>{ e.stopPropagation(); $('symMenu').classList.toggle('open'); };
@@ -4579,6 +4594,57 @@ function drawOttavaLines(root){
       ends.filter(o=>!o.used).forEach(o=>o.t.style.display='none');
     }
   });
+  fixFingeringCollisions(root);
+}
+// v55 雙聲部指法防重疊引擎：當同一譜行有兩個聲部（如第 3 節左手 V:LH ＋ V:LH2）喺同拍各自標指法時，自動將上聲部指法整齊上移，杜絕數字疊埋一齊！
+function fixFingeringCollisions(root){
+  if(!root) return;
+  const EXCL=/abcjs-(time|bar-number|ending|tuplet|title|composer|tempo|lyric|annotation|chord)/i;
+  root.querySelectorAll('svg').forEach(svg=>{
+    const items=[];
+    svg.querySelectorAll('text').forEach(t=>{
+      if(t.dataset && t.dataset.fgFixed) return;
+      const s=(t.textContent||'').trim();
+      if(!/^[1-5]$/.test(s)) return;
+      const cls=String(t.getAttribute('class')||'');
+      if(EXCL.test(cls)) return;
+      if(t.closest && t.closest('.abcjs-time-signature,.abcjs-bar-number,.abcjs-ending,.abcjs-tuplet,.abcjs-title,.abcjs-composer,.abcjs-tempo,.abcjs-lyric,.abcjs-annotation,.abcjs-chord')) return;
+      if(!/fingering/i.test(cls) && !(t.closest && t.closest('.abcjs-note'))) return;
+      let b; try{ b=t.getBBox(); }catch(e){ return; }
+      if(!b || b.width<=0 || b.height<=0) return;
+      items.push({t, s, b, cx:b.x+b.width/2, cy:b.y+b.height/2, used:false});
+    });
+    for(let i=0;i<items.length;i++){
+      if(items[i].used) continue;
+      const cl=[items[i]]; items[i].used=true;
+      for(let j=i+1;j<items.length;j++){
+        if(items[j].used) continue;
+        const a=items[i], c=items[j];
+        const xTol=Math.max(11, (a.b.width+c.b.width)*0.85);
+        const yTol=Math.max(11, Math.min(a.b.height, c.b.height)*0.9);
+        if(Math.abs(a.cx-c.cx)<=xTol && Math.abs(a.cy-c.cy)<=yTol){
+          cl.push(c); c.used=true;
+        }
+      }
+      if(cl.length<2) continue;
+      // DOM 次序中，上聲部（V:LH / V:RH）必定排喺下聲部（V:LH2 / V:RH2）之前：保留下聲部喺底，將上聲部順序整齊疊喺上面！
+      const maxH=Math.max(...cl.map(x=>x.b.height));
+      const stepY=Math.max(13, Math.ceil(maxH+2));
+      for(let k=0;k<cl.length-1;k++){
+        const dy=(cl.length-1-k)*stepY;
+        const el=cl[k].t;
+        const yAttr=el.getAttribute('y');
+        if(yAttr!=null && yAttr!=='' && isFinite(+yAttr)){
+          el.setAttribute('y', (+yAttr - dy).toFixed(2));
+        } else {
+          const prevTf=el.getAttribute('transform')||'';
+          el.setAttribute('transform', (prevTf?prevTf+' ':'')+`translate(0,${(-dy).toFixed(2)})`);
+        }
+        if(el.dataset) el.dataset.fgFixed='1';
+      }
+      if(cl[cl.length-1].t.dataset) cl[cl.length-1].t.dataset.fgFixed='1';
+    }
+  });
 }
 function renderScore(){
   const paper=$('paper'); paper.parentElement.classList.toggle('lbedit', !!S.layoutEdit); const w=Math.max(500, Math.min(1170, paper.clientWidth||paper.parentElement.clientWidth-28));
@@ -4649,9 +4715,124 @@ function highlight(q){
     S.hl=idx; lastEls.forEach(el=>el.classList.remove('hl')); lastEls=[];
     if(idx>=0){ const qq=M[idx].q; for(const o of M) if(Math.abs(o.q-qq)<1e-6) for(const el of o.els) if(el&&el.classList){ el.classList.add('hl'); lastEls.push(el); } }
   }
-  if(S.playing && cursorLine){ const wrap=$('scoreWrap'); const r=cursorLine.getBoundingClientRect(), wr=wrap.getBoundingClientRect();
-    if(r.height && (r.top<wr.top+10 || r.bottom>wr.bottom-10)) wrap.scrollBy({top:r.top-wr.top-wr.height*0.15, behavior:'smooth'}); }
+  if(S.playing && S.arr){
+    const B=S.arr.B||4, barIdx=Math.max(0, Math.min((S.arr.totalBars||1)-1, Math.floor(q/B+1e-6)));
+    ensureSystemView(barIdx, { q });
+  }
 }
+// v56 雙手大譜表「整行＋預覽下一行」智能自動捲譜引擎
+// • 永遠以完整大譜表橫行（同時包埋右手＋左手，就算左手全休止冇音符都會完整計入）作單位，絕唔會淨係 show 右手而切走左手
+// • 確保當前橫行＋下一橫行完整可見，並自動將已彈完兩行以前嘅舊譜向上捲走騰出視線空間（全螢幕可保留上一行作參照，上兩行自動收走）
+function getScoreSystems(){
+  const wrap=$('scoreWrap'), svg=$('paper') && $('paper').querySelector('svg');
+  if(!wrap || !svg || !S.lines || !S.lines.length) return [];
+  const wr=wrap.getBoundingClientRect(), sr=svg.getBoundingClientRect();
+  if(!wr.height || !sr.height) return [];
+  const vb=svg.viewBox && svg.viewBox.baseVal;
+  const vbY=vb && vb.height ? vb.y : 0;
+  const scaleY=(vb && vb.height) ? (sr.height / vb.height) : 1;
+  const eg=S.visual && S.visual.engraver;
+  const sgs=(eg && eg.staffgroups) || [];
+  const scroll0=wrap.scrollTop;
+  const out=[];
+  S.lines.forEach((bars, li)=>{
+    let top=Infinity, bot=-Infinity;
+    // 1. 先由 abcjs staffgroup 讀取整行所有譜表（必包齊 RH＋LH 兩行五線譜，即使左手冇音只有休止符都完整覆蓋！）
+    const sg=sgs[li];
+    if(sg && sg.staffs && sg.staffs.length){
+      let svgTop=Infinity, svgBot=-Infinity;
+      for(const st of sg.staffs){
+        if(isFinite(st.topLine)) svgTop=Math.min(svgTop, st.topLine);
+        if(isFinite(st.bottomLine)) svgBot=Math.max(svgBot, st.bottomLine);
+      }
+      if(isFinite(svgTop) && isFinite(svgBot)){
+        top=Math.min(top, sr.top + (svgTop - 26 - vbY)*scaleY - wr.top + scroll0);
+        bot=Math.max(bot, sr.top + (svgBot + 34 - vbY)*scaleY - wr.top + scroll0);
+      }
+    }
+    // 2. 再聯集該行所有 SVG 元素（含高音加線、指法、和弦名、低音力度／踏板）
+    svg.querySelectorAll('.abcjs-l'+li).forEach(el=>{
+      if(el.classList && el.classList.contains('abc-cursor')) return;
+      const r=el.getBoundingClientRect();
+      if(r.height<=0 || r.width<=0) return;
+      top=Math.min(top, r.top - wr.top + scroll0 - 6);
+      bot=Math.max(bot, r.bottom - wr.top + scroll0 + 8);
+    });
+    if(isFinite(top) && isFinite(bot) && bot>top){
+      out.push({ li, bars, top, bot, h:bot-top });
+    }
+  });
+  return out;
+}
+let _sysScrollState={ li:-1, target:-1, at:0 };
+function ensureSystemView(barIdx, opts={}){
+  const wrap=$('scoreWrap'); if(!wrap) return false;
+  const systems=getScoreSystems(); if(!systems.length) return false;
+  let li=systems.findIndex(s=>s.bars.includes(barIdx));
+  if(li<0){
+    li=0;
+    for(let i=0;i<systems.length;i++) if(systems[i].bars[0]<=barIdx) li=i;
+  }
+  const H=wrap.clientHeight, curScroll=wrap.scrollTop, maxScroll=Math.max(0, wrap.scrollHeight - H);
+  if(H<=60 || maxScroll<=4) return false;
+  const PAD_TOP=10, PAD_BOT=22;
+  const curSys=systems[li];
+  const nextSys=(li+1<systems.length)?systems[li+1]:null;
+  const prevSys=(li>0)?systems[li-1]:null;
+  const prev2Sys=(li>=2)?systems[li-2]:null;
+
+  const twoFit=!!(nextSys && (nextSys.bot - curSys.top) <= (H - PAD_TOP - PAD_BOT));
+  const threeFit=!!(prevSys && ((nextSys?nextSys.bot:curSys.bot) - prevSys.top) <= (H - PAD_TOP - PAD_BOT));
+
+  const curClipped=(curSys.top < curScroll + PAD_TOP - 2) || (curSys.bot > curScroll + H - PAD_BOT + 2);
+  const nextClipped=!!(twoFit && nextSys.bot > curScroll + H - PAD_BOT + 2);
+  const isLastBarOfLine=curSys.bars.length && barIdx===curSys.bars[curSys.bars.length-1];
+  const shortLookahead=!!(nextSys && !twoFit && (curSys.top > curScroll + PAD_TOP + 24 || (isLastBarOfLine && nextSys.top > curScroll + H - 90)));
+  const staleTop=!!(prev2Sys && prev2Sys.bot > curScroll + 20 && curScroll < maxScroll - 4);
+
+  if(!opts.force && !curClipped && !nextClipped && !staleTop && !shortLookahead) return false;
+
+  let target=curScroll;
+  if(li===0){
+    if(!nextSys || nextSys.bot <= H - PAD_BOT){
+      target=0;
+    } else if(twoFit){
+      // 保留盡可能多標題，同時保證第 1 行＋第 2 行（左右手全齊）100% 可見
+      target=Math.min(Math.max(0, curSys.top - PAD_TOP), nextSys.bot - (H - PAD_BOT));
+    } else {
+      target=Math.max(0, curSys.top - PAD_TOP);
+    }
+  } else {
+    if(threeFit){
+      // 全螢幕可容納 ≥3 行時：頂部保留上一行（prevSys），中間當前行，下面完整預覽下一行（左右手全齊），上兩行自動收走！
+      target=Math.max(0, prevSys.top - PAD_TOP);
+    } else {
+      // 畫面容納 ~2 行時：當前行置頂，讓下一行（左右手全齊）即刻完整出現喺下面！
+      target=Math.max(0, curSys.top - PAD_TOP);
+    }
+  }
+
+  // 安全夾限：絕唔會切走當前行，亦確保能放下時完整露出下一行（包括左手）
+  if(nextSys && twoFit && nextSys.bot > target + H - PAD_BOT){
+    target=nextSys.bot - (H - PAD_BOT);
+  }
+  if(curSys.top < target + PAD_TOP){
+    target=curSys.top - PAD_TOP;
+  }
+  if(curSys.h <= H - PAD_TOP - PAD_BOT && curSys.bot > target + H - PAD_BOT){
+    target=curSys.bot - (H - PAD_BOT);
+  }
+  target=Math.max(0, Math.min(maxScroll, Math.round(target)));
+
+  if(Math.abs(target - curScroll) < 6) return false;
+  const now=performance.now();
+  if(!opts.force && Math.abs(target - _sysScrollState.target) < 8 && (now - _sysScrollState.at) < 480) return false;
+  _sysScrollState={ li, target, at:now };
+  wrap.scrollTo({ top:target, behavior:opts.instant?'auto':'smooth' });
+  return true;
+}
+window.getScoreSystems=getScoreSystems;
+window.ensureSystemView=ensureSystemView;
 let rsT=null; window.addEventListener('resize',()=>{ clearTimeout(rsT); rsT=setTimeout(()=>{ sizeCanvas(); if(S.arr) renderScore(); },250); });
 
 /* ---------- 播放 ---------- */
@@ -5247,7 +5428,14 @@ const Ed = (()=>{
   function paint(){
     if(!S.editing || !S.visual) return;
     document.querySelectorAll('#paper .sel,#paper .sel2').forEach(e=>e.classList.remove('sel','sel2'));
-    const want=[[pieceOf(sel),'sel'],[pieceOf(sel2),'sel2']]; if(multi) for(const m of multi) want.push([m,'sel']);
+    const pSel=pieceOf(sel);
+    const want=[[pSel,'sel'],[pieceOf(sel2),'sel2']];
+    if(sel && sel.ids && sel.ids.length && !multi){
+      for(const x of entries()){
+        if(x!==pSel && x.voice===sel.voice && !x.piece.rest && x.piece.tiedFrom && (x.piece.notes||[]).some(n=>sel.ids.includes(n.id))) want.push([x,'sel']);
+      }
+    }
+    if(multi) for(const m of multi) want.push([m,'sel']);
     if(sel && sel2 && sel2.voice===sel.voice){ const a1=Math.min(sel.step,sel2.step), b1=Math.max(sel.step,sel2.step); for(const m of voiceList(sel.voice)){ const st=absStep(m); if(st>a1 && st<b1) want.push([m,'sel2']); } }
     const eg=S.visual.engraver; if(!eg) return;
     for(const sg of eg.staffgroups) for(const v of sg.voices) for(const c of v.children){
@@ -5269,7 +5457,17 @@ const Ed = (()=>{
     const fgTag=n=>n.finger?`(${n.finger}指${n.fingerSrc==='user'?'·自訂':n.fingerSrc==='orig'?'·原譜':''})`:(n.fingerUser==='none'?'(隱藏指法)':'');
     const what=m.piece.rest?'休止符（打 A–G 加音）':selNotes().map(n=>Core.noteLabel(n.pitch,f)+fgTag(n)).join(' ');
     const d=m.piece.rest?m.piece.d:(selNotes()[0]?selNotes()[0].e-selNotes()[0].s:m.piece.d);
-    $('editInfo').textContent=`${vLabel(sel.voice)} · 第 ${m.bar+1} 小節第 ${beat} 拍 · ${what} · ${durName(d)}${sel2?' → 已揀第二粒（可畫圓滑線）':''}`;
+    let linkTag='';
+    if(!m.piece.rest && sel.ids.length){
+      const isTied=entries().some(x=>x.voice===sel.voice && !x.piece.rest && (x.piece.tie||x.piece.tiedFrom) && (x.piece.notes||[]).some(n=>sel.ids.includes(n.id)));
+      const slurs=S.arr.slurs||[], hList=hand(sel.voice);
+      const mySlurs=slurs.filter(x=>sel.ids.includes(x.a)||sel.ids.includes(x.b));
+      const samePitchSlur=mySlurs.some(x=>{ const a=hList.find(n=>n.id===x.a), b=hList.find(n=>n.id===x.b); return a&&b&&a.pitch===b.pitch; });
+      if(isTied) linkTag=' · 🔗 連音線（延音長音，陪練只彈一次）';
+      else if(samePitchSlur) linkTag=' · ⚠ 同音圓滑線（陪練會當兩粒音！按「連音線」轉做只彈一次）';
+      else if(mySlurs.length) linkTag=' · ⌒ 圓滑線';
+    }
+    $('editInfo').textContent=`${vLabel(sel.voice)} · 第 ${m.bar+1} 小節第 ${beat} 拍 · ${what} · ${durName(d)}${linkTag}${sel2?' → 已揀第二粒（可畫圓滑線／連音線）':''}`;
   }
   function select(m, shift){ if(!m) return;
     // Shift+撳：已經揀咗一段（或者撳另一行）→ 變成範圍選擇，幾行一齊揀（高音 + 低音譜）
@@ -5307,10 +5505,38 @@ const Ed = (()=>{
       const nd={2:3,4:6,8:12,3:2,6:4,12:8}[d]; if(!nd) return; snap(); setLen(ns,nd); changed(); },
     stacc(){ const ns=multi?multiNotes().map(x=>x.n):selNotes(); if(!ns.length){ flash('先揀音（拖框可以一次過揀好多粒）'); return; } snap(); const on=!ns.every(n=>n.stacc); ns.forEach(n=>n.stacc=on); const keep=multi; changed(); if(keep){ multi=remap(keep); paint(); } flash(`${on?'加咗':'取消咗'} ${ns.length} 粒音嘅跳音（播放會短啲）`); },
     accent(){ const ns=multi?multiNotes().map(x=>x.n):selNotes(); if(!ns.length) return; snap(); const on=!ns.every(n=>n.accent); ns.forEach(n=>n.accent=on); const keep=multi; changed(); if(keep){ multi=remap(keep); paint(); } },
-    tie(){ const ns=selNotes(); if(!ns.length) return; const h=hand(sel.voice); let did=false; snap();
-      for(const n of ns){ const nx=h.filter(x=>x!==n && x.pitch===n.pitch && x.s>=n.s+1).sort((a,b)=>a.s-b.s)[0];
-        if(nx && nx.s-n.e<=4){ n.e=nx.e; h.splice(h.indexOf(nx),1); did=true; } }
-      if(did) changed(); else { undo.pop(); flash('後面冇同音高嘅音可以連'); } },
+    tie(){
+      let ns=selNotes(); if(!ns.length) return;
+      const h=hand(sel.voice); let did=false; snap();
+      const s2Ids=(sel2 && sel2.voice===sel.voice && sel2.ids && sel2.ids.length)?new Set(sel2.ids):null;
+      for(const n of ns){
+        let nx=null;
+        if(s2Ids){
+          const cand=h.find(x=>x!==n && s2Ids.has(x.id) && x.pitch===n.pitch);
+          if(cand && cand.s>n.s) nx=cand;
+        }
+        if(!nx){
+          const cand=h.filter(x=>x!==n && x.pitch===n.pitch && x.s>=n.s+1).sort((a,b)=>a.s-b.s)[0];
+          if(cand && cand.s-n.e<=4) nx=cand;
+        }
+        if(nx){
+          n.e=Math.max(n.e, nx.e);
+          // 清理同音圓滑線並將連去 nx 嘅外層大圓滑線安全駁返落 n
+          if(S.arr.slurs && S.arr.slurs.length){
+            S.arr.slurs=S.arr.slurs.filter(x=>!((x.a===n.id&&x.b===nx.id)||(x.a===nx.id&&x.b===n.id)));
+            for(const x of S.arr.slurs){ if(x.b===nx.id) x.b=n.id; if(x.a===nx.id) x.a=n.id; }
+            S.arr.slurs=S.arr.slurs.filter(x=>x.a!==x.b);
+          }
+          h.splice(h.indexOf(nx),1); did=true;
+        }
+      }
+      if(did){ sel2=null; changed(); flash('🔗 已合併為連音線（延音長音，陪練只彈一次）'); }
+      else {
+        undo.pop();
+        const alreadyTied=entries().some(x=>x.voice===sel.voice && !x.piece.rest && (x.piece.tie||x.piece.tiedFrom) && (x.piece.notes||[]).some(n=>sel.ids.includes(n.id)));
+        flash(alreadyTied?'🔗 呢粒本身已經係連音線（延音長音，陪練只彈一次）':'後面冇緊接嘅同音高音符可以連');
+      }
+    },
     slur(){ if(!sel||!sel2||!sel.ids.length||!sel2.ids.length){ flash('先撳第一粒音，再 Shift+撳最後一粒'); return; }
       let a=sel, b=sel2; if(b.step<a.step) [a,b]=[b,a]; const ida=a.ids[0], idb=b.ids[0]; snap();
       const ex=(S.arr.slurs||[]).findIndex(x=>x.a===ida&&x.b===idb); S.arr.slurs=S.arr.slurs||[];

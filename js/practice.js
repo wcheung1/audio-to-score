@@ -141,11 +141,11 @@ window.Practice = (() => {
           </label>
           <label id="prCountInWrap" title="跟拍開始前先打 1 小節預備拍"><input type="checkbox" id="prCountIn" checked> 預備拍</label>
           <label id="prMetroWrap" title="跟拍陪練開啟節拍器"><input type="checkbox" id="prMetro" checked> 節拍器</label>
-          <label id="prWaitFlowWrap" title="逐音跟練錯音處理：智能跟進（繼續彈後面 2 粒即自動追上，唔會棘死）、順流不停頓（彈中下一粒即推進）、嚴格死等（必須彈啱先跳）">錯音處理
+          <label id="prWaitFlowWrap" title="逐音跟練錯音處理（v55）：智能多音追譜（只喺近距離 ≤2 小節內，連續對中 2–4 粒音先會追譜；防誤揩琴鍵及防重彈回頭亂跳）、順流不停頓（彈中下 1 粒即推進）、嚴格原位等待（絕唔自動跳走）">錯音處理
             <select id="prWaitFlow">
-              <option value="smart" selected>🧠 智能跟進（唔卡死）</option>
-              <option value="flow">🌊 順流不停頓</option>
-              <option value="strict">🔒 嚴格死等</option>
+              <option value="smart" selected>🧠 智能多音追譜（≤2小節防亂跳）</option>
+              <option value="flow">🌊 順流不停頓（下1粒即過）</option>
+              <option value="strict">🔒 嚴格原位等待（絕唔跳）</option>
             </select>
           </label>
           <button type="button" class="pr-btn" id="prPrevStep" title="退回上一粒音重練（快捷鍵 ←）">◀ 上一音</button>
@@ -241,10 +241,10 @@ window.Practice = (() => {
       st.waitFlow = e.target.value;
       st.lookaheadTrail = [];
       const tip = st.waitFlow === 'smart'
-        ? '🧠 智能跟進已啟用：彈錯標紅後，繼續彈後面嘅音會自動追譜唔會棘死'
+        ? '🧠 v55 智能多音追譜已啟用：只喺 2 小節內連續對中 2–4 粒音先自動追譜，防誤揩琴鍵及防重彈亂飛'
         : st.waitFlow === 'flow'
-          ? '🌊 順流不停頓已啟用：彈錯後只要彈中下一粒即刻向前推進'
-          : '🔒 嚴格死等模式：必須彈啱目前每粒音先跳（亦可手動按 ⏭ 跳過）';
+          ? '🌊 順流不停頓已啟用：彈錯後彈中緊接下一粒音即時前進（同樣限 2 小節內防亂跳）'
+          : '🔒 嚴格原位等待已啟用：紅線必定停喺原位等你彈啱（或按 → 跳過），最啱慢慢重彈糾錯';
       setFeedback(tip, 'info');
     };
     $p('prPrevStep').onclick = () => stepPrevWait();
@@ -551,7 +551,7 @@ window.Practice = (() => {
           const bArr = st.svgByBar.get(m.bar);
           for (const el of c.elemset) if (el && el.classList) bArr.push(el);
 
-          if (m.piece.rest || m.piece.tiedFrom) continue;
+          if (m.piece.rest) continue; // v57：連音線延續符頭（tiedFrom）一併納入，命中時整組連音一齊變綠！
           const notes = m.piece.notes || [];
           for (const n of notes) {
             if (n.id == null) continue;
@@ -601,7 +601,10 @@ window.Practice = (() => {
           if (!firstEl) firstEl = el;
         }
       }
-      if (firstEl && st.running) scrollElemIntoView(firstEl);
+      if (st.running) {
+        if (typeof window.ensureSystemView === 'function') window.ensureSystemView(cur.bar, { q: cur.q });
+        else if (firstEl) scrollElemIntoView(firstEl);
+      }
     }
   }
 
@@ -950,6 +953,15 @@ window.Practice = (() => {
 
     if (!st.running) {
       if (st.mode === 'wait' && st.steps.length) {
+        const firstStep = st.steps[st.stepIdx] || st.steps[0];
+        const hitsStart = firstStep && firstStep.targets.some(t => pitchMatches(pitch, t.pitch));
+        const lightBrush = (source === 'midi' && velocity < 0.14);
+        if (!hitsStart || lightBrush) {
+          markKeyVisual(pitch, '#facc15', 300);
+          const want0 = firstStep ? firstStep.targets.map(t => noteName(t.pitch)).join(' + ') : '';
+          setFeedback(`⏸ 未開始陪練（略過誤觸 ${noteName(pitch)}）：請彈起音 ${want0} 或撳「▶ 開始陪練」`, 'info');
+          return;
+        }
         startRun();
       } else {
         markKeyVisual(pitch, '#facc15', 350);
@@ -1048,17 +1060,18 @@ window.Practice = (() => {
   }
 
   function commitLookaheadRecovery(hitStepIdx, matchedNotes, now) {
-    // hitStepIdx 係最近一粒音命中嘅目標步；matchedNotes = [{ stepIdx, target, item }]
+    // hitStepIdx 係最近一粒音命中嘅目標步；matchedNotes = [{ stepIdx, target, item }]（按 stepIdx 遞增排列）
+    matchedNotes.sort((a, b) => a.stepIdx - b.stepIdx);
     const firstHitStep = matchedNotes[0].stepIdx;
     const skippedSteps = markSkippedStepsAsMissed(st.stepIdx, firstHitStep, now);
 
-    // 撤回剛才誤計做錯音嘅前導音，改記為正確命中
+    // 撤回剛才誤計做錯音嘅前導確認音，改記為正確命中
     for (const mn of matchedNotes) {
       revokeFalseWrongEvent(mn.item);
     }
 
-    // 將先前已命中嘅步驟（例如 idxA）全部標綠並寫入紀錄
-    const preHitSteps = new Set(matchedNotes.filter(m => m.stepIdx < hitStepIdx).map(m => m.stepIdx));
+    // 將前面已連續對中嘅所有確認步驟（firstHitStep .. hitStepIdx - 1）標綠並寫入紀錄
+    const preHitSteps = [...new Set(matchedNotes.filter(m => m.stepIdx < hitStepIdx).map(m => m.stepIdx))].sort((a, b) => a - b);
     for (const si of preHitSteps) {
       const sp = st.steps[si];
       const hitPitches = new Set(matchedNotes.filter(m => m.stepIdx === si).map(m => m.target.pitch));
@@ -1073,13 +1086,8 @@ window.Practice = (() => {
           const evOk = { t: mn.item.now, mode: 'wait', bar: sp.bar, q: t.q, hand: t.hand, target: t.pitch, targetId: t.id, expectedVel: t.vel, played: mn.item.pitch, vel: mn.item.vel, ok: true, retry: false, stepIdx: si, source: mn.item.source };
           st.eventLog.push(evOk); st.passEvents.push(evOk);
         } else {
-          // 中間跳過嘅該步如有和弦剩音未彈，記做漏彈標紅
           st.noteMarks.set(t.id, 'err');
         }
-      }
-      // 順便把 idxA 與 hitStepIdx 之間如跳過 1 步（idxB == idxA + 2）嘅漏音標紅
-      if (si + 1 < hitStepIdx && !preHitSteps.has(si + 1)) {
-        markSkippedStepsAsMissed(si + 1, hitStepIdx, now);
       }
     }
 
@@ -1102,6 +1110,7 @@ window.Practice = (() => {
       st.eventLog.push(evOk); st.passEvents.push(evOk); st.activeHitEvents.set(mn.item.pitch, evOk);
     }
 
+    const confirmedSteps = new Set(matchedNotes.map(m => m.stepIdx)).size;
     const allDone = targetStep.targets.every(t => curHitSet.has(t.pitch));
     const skippedBarsTxt = `第 ${targetStep.bar + 1} 小節`;
     if (allDone) {
@@ -1114,33 +1123,91 @@ window.Practice = (() => {
       } else {
         scheduleBetweenAccomp(targetStep.q, st.steps[nextIdx].q);
         enterWaitStep(nextIdx, true);
-        setFeedback(`↪ 已跳過 ${skippedSteps} 步並自動追去${skippedBarsTxt}（漏音已標紅）`, 'info');
+        setFeedback(`↪ 連續對中 ${confirmedSteps} 步，自動銜接至${skippedBarsTxt}（略過 ${skippedSteps} 步已標紅）`, 'info');
       }
     } else {
-      // 該步係多音和弦，已彈中部分音，停喺該步等其餘音（同時唔再被舊音棘死！）
       enterWaitStep(hitStepIdx, true);
       for (const p of curHitSet) st.hitInStep.add(p);
       for (const t of targetStep.targets) {
         if (curHitSet.has(t.pitch)) st.noteMarks.set(t.id, 'ok');
       }
       const rem = targetStep.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join('、');
-      setFeedback(`↪ 自動追去${skippedBarsTxt}！仲爭：${rem}`, 'info');
+      setFeedback(`↪ 連續對中 ${confirmedSteps} 步，自動追去${skippedBarsTxt}！仲爭：${rem}`, 'info');
       updateWaitPrompt();
       paintScoreMarks();
     }
   }
 
+  // v55 近距離連續多音智能追譜引擎：
+  // 1. 嚴格鎖定近距離窗口（最多前方 2 小節 / 10 步），絕唔會由第 5 小節突然飛去第 10 小節！
+  // 2. 分級連續確認（唔跳音嚴格遞增）：近跳 1–2 步需連中 2 步、中跳 3–5 步需連中 3 步、較遠 6–10 步需連中 4 步！
+  // 3. 回頭重彈偵測（Self-Correction Guard）：若連續幾粒音其實係你返轉頭重彈前幾拍／本小節開頭，絕唔誤跳去後面重複樂句！
+  function groupTrailEvents(items, chordMs = 145) {
+    const groups = [];
+    for (const it of items) {
+      const last = groups[groups.length - 1];
+      if (last && (it.now - last.t0) <= chordMs) {
+        last.items.push(it);
+        last.t1 = it.now;
+      } else {
+        groups.push({ t0: it.now, t1: it.now, items: [it] });
+      }
+    }
+    return groups;
+  }
+
+  function matchGroupToStep(group, stepIdx) {
+    const sp = st.steps[stepIdx];
+    if (!sp) return null;
+    const matched = [];
+    const usedPitch = new Set();
+    for (const item of group.items) {
+      const t = sp.targets.find(tt => !usedPitch.has(tt.pitch) && pitchMatches(item.pitch, tt.pitch));
+      if (t) {
+        usedPitch.add(t.pitch);
+        matched.push({ stepIdx, target: t, item });
+      }
+    }
+    return matched.length ? matched : null;
+  }
+
+  function matchesRecentBackwardPhrase(tailGroups) {
+    const m = tailGroups.length;
+    if (m < 2 || st.stepIdx <= 0) return false;
+    const backStart = Math.max(0, st.stepIdx - 6);
+    for (let s0 = backStart; s0 < st.stepIdx; s0++) {
+      if (s0 + m - 1 >= st.steps.length) continue;
+      let ok = true;
+      for (let j = 0; j < m; j++) {
+        if (!matchGroupToStep(tailGroups[j], s0 + j)) { ok = false; break; }
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
   function tryLookaheadRecover(pitch, velocity, source, now) {
     if (st.waitFlow === 'strict') return false;
+    const cur = st.steps[st.stepIdx];
+    if (!cur) return false;
+
     const curItem = { pitch, vel: velocity, source, now, errEv: null };
-    const maxLook = Math.min(st.steps.length - 1, st.stepIdx + 24);
+    const MAX_JUMP_STEPS = 10;
+    const MAX_JUMP_BARS = 2;
+
+    // 只保留最近 4.5 秒內嘅誤觸／前導軌跡（最多 12 粒音供 3–4 音連續確認）
+    st.lookaheadTrail = st.lookaheadTrail.filter(x => now - x.now <= 4500).slice(-12);
+
+    // 計算嚴格近距離上限（唔超過 +10 步，亦絕唔超過前方 2 個小節）
+    let maxLook = st.stepIdx;
+    for (let k = st.stepIdx + 1; k <= Math.min(st.steps.length - 1, st.stepIdx + MAX_JUMP_STEPS); k++) {
+      if (st.steps[k].bar - cur.bar > MAX_JUMP_BARS) break;
+      maxLook = k;
+    }
     if (maxLook <= st.stepIdx) return false;
 
-    // 清理超過 3.5 秒嘅舊前瞻軌跡
-    st.lookaheadTrail = st.lookaheadTrail.filter(x => now - x.now <= 3500).slice(-7);
-
-    // 1. 「🌊 順流不停頓」模式：單粒命中緊接下一步（stepIdx + 1），即刻向前推進！
-    if (st.waitFlow === 'flow') {
+    // 1. 「🌊 順流不停頓」模式：單粒命中緊接下一步（stepIdx + 1），即時推進（但首音未開始時仍要防誤觸）
+    if (st.waitFlow === 'flow' && !(st.stepIdx === 0 && st.passHit === 0)) {
       const nextStep = st.steps[st.stepIdx + 1];
       if (nextStep) {
         const hitNext = nextStep.targets.find(t => pitchMatches(pitch, t.pitch));
@@ -1151,47 +1218,70 @@ window.Practice = (() => {
       }
     }
 
-    // 2. 前方和弦即時確認（350ms 內彈中前方某步多音和弦嘅 ≥ 2 粒不同目標音）
-    const chordMax = Math.min(st.steps.length - 1, st.stepIdx + 16);
-    const recentChord = st.lookaheadTrail.filter(x => now - x.now <= 380).concat([curItem]);
-    if (recentChord.length >= 2) {
-      for (let k = st.stepIdx + 1; k <= chordMax; k++) {
-        const sp = st.steps[k];
-        if (sp.targets.length < 2) continue;
-        const matchedMap = new Map();
-        for (const item of recentChord) {
-          const t = sp.targets.find(tt => !matchedMap.has(tt.pitch) && pitchMatches(item.pitch, tt.pitch));
-          if (t) matchedMap.set(t.pitch, { stepIdx: k, target: t, item });
-        }
-        if (matchedMap.size >= 2 && [...matchedMap.values()].some(m => m.item === curItem)) {
-          commitLookaheadRecovery(k, [...matchedMap.values()], now);
-          return true;
+    // 把歷史軌跡＋當前音壓縮成「按時間先後嘅觸鍵組（和弦同拍歸一組，唔會當成連續 2 步）」
+    const allItems = st.lookaheadTrail.concat([curItem]);
+    const groups = groupTrailEvents(allItems, 145);
+
+    // 2. 緊鄰下一步（stepIdx + 1..+2）多音和弦即時確認
+    if (!(st.stepIdx === 0 && st.passHit === 0) && groups.length >= 1) {
+      const lastGrp = groups[groups.length - 1];
+      if (lastGrp.items.length >= 2) {
+        const chordMax = Math.min(maxLook, st.stepIdx + 2);
+        for (let k = st.stepIdx + 1; k <= chordMax; k++) {
+          const sp = st.steps[k];
+          if (sp.targets.length < 2) continue;
+          const mList = matchGroupToStep(lastGrp, k);
+          if (mList && mList.length >= 2 && mList.some(m => m.item === curItem)) {
+            const curSet = new Set(cur.targets.map(t => t.pitch));
+            const newDistinct = mList.filter(m => !curSet.has(m.target.pitch)).length;
+            if (newDistinct >= 1) {
+              commitLookaheadRecovery(k, mList, now);
+              return true;
+            }
+          }
         }
       }
     }
 
-    // 3. 2 音連續前瞻確認（最近彈嘅前一粒音命中前方 idxA，今粒音命中緊接 idxB = idxA + 1 或 idxA + 2）
-    //    由最近嘅前瞻步驟優先搜尋，避免誤跳去幾小節後重複樂句！
-    if (st.lookaheadTrail.length >= 1) {
-      const prevCandidates = st.lookaheadTrail.slice(-3).reverse();
-      for (let idxA = st.stepIdx + 1; idxA <= maxLook - 1; idxA++) {
-        const spA = st.steps[idxA];
-        for (const prevItem of prevCandidates) {
-          if (now - prevItem.now > 2800) continue;
-          const hitA = spA.targets.find(t => pitchMatches(prevItem.pitch, t.pitch));
-          if (!hitA) continue;
-          // 檢查今粒音係咪命中 idxA + 1（或者 idxA + 2，容忍中間再漏一粒快音）
-          for (let idxB = idxA + 1; idxB <= Math.min(maxLook, idxA + 2); idxB++) {
-            const spB = st.steps[idxB];
-            const hitB = spB.targets.find(t => pitchMatches(pitch, t.pitch));
-            if (hitB) {
-              commitLookaheadRecovery(idxB, [
-                { stepIdx: idxA, target: hitA, item: prevItem },
-                { stepIdx: idxB, target: hitB, item: curItem }
-              ], now);
-              return true;
-            }
-          }
+    // 3. 分級嚴格連續多音確認（Strict Contiguous Multi-Note Sequence Matching）：
+    //    • 距離 1–2 步：至少連續對中 2 步（曲頭首音未開始時提高至 3 步防開局誤觸）
+    //    • 距離 3–5 步（限 1 小節內）：至少連續對中 3 步
+    //    • 距離 6–10 步（限 2 小節內）：至少連續對中 4 步
+    const atVeryStart = (st.stepIdx === 0 && st.passHit === 0);
+    const maxLen = Math.min(4, groups.length);
+    for (let reqLen = maxLen; reqLen >= 2; reqLen--) {
+      const tail = groups.slice(-reqLen);
+      let gapTooLong = false;
+      for (let j = 1; j < tail.length; j++) {
+        if (tail[j].t0 - tail[j - 1].t1 > 2600) { gapTooLong = true; break; }
+      }
+      if (gapTooLong) continue;
+
+      // 保護：如果呢串連續音其實匹配啱啱彈過嘅回頭樂句（玩家返轉頭重彈糾錯），絕唔向前亂跳！
+      if (matchesRecentBackwardPhrase(tail)) {
+        st._backwardHintAt = now;
+        return false;
+      }
+
+      for (let kStart = st.stepIdx + 1; kStart <= maxLook; kStart++) {
+        const delta = kStart - st.stepIdx;
+        const barDelta = st.steps[kStart].bar - cur.bar;
+        const needed = atVeryStart ? Math.max(3, delta <= 5 ? 3 : 4)
+          : (delta <= 2 ? 2 : (delta <= 5 && barDelta <= 1 ? 3 : 4));
+        if (reqLen < needed) continue;
+        if (kStart + reqLen - 1 >= st.steps.length) continue;
+        if (st.steps[kStart + reqLen - 1].bar - cur.bar > MAX_JUMP_BARS + 1) continue;
+
+        const allMatched = [];
+        let ok = true;
+        for (let j = 0; j < reqLen; j++) {
+          const mStep = matchGroupToStep(tail[j], kStart + j);
+          if (!mStep) { ok = false; break; }
+          allMatched.push(...mStep);
+        }
+        if (ok && allMatched.some(m => m.item === curItem)) {
+          commitLookaheadRecovery(kStart + reqLen - 1, allMatched, now);
+          return true;
         }
       }
     }
@@ -1247,23 +1337,31 @@ window.Practice = (() => {
       markKeyVisual(pitch, '#10b981', 300);
       return;
     }
-    if (now - st.lastStepAdvanceAt < 180 && [...st.prevStepPitches].some(p => pitchMatches(pitch, p))) {
+    if (now - st.lastStepAdvanceAt < 220 && [...st.prevStepPitches].some(p => pitchMatches(pitch, p))) {
+      return;
+    }
+    // 防誤揩琴鍵守衛（Ghost-Touch Filter）：電鋼琴極輕力（MIDI 力度 < 15）誤觸非目標音，直接略過唔計錯亦唔觸發跳譜！
+    if (source === 'midi' && velocity > 0 && velocity < 0.12) {
+      markKeyVisual(pitch, '#facc15', 220);
       return;
     }
 
-    // 智能容錯追譜：若你已經順住彈緊後面嘅音／後幾小節，自動標紅漏音並即時推進紅線！
+    // v55 智能多音追譜（限 2 小節內＋連續多音確認＋防回頭重彈誤跳）
+    st._backwardHintAt = 0;
     if (tryLookaheadRecover(pitch, velocity, source, now)) {
       return;
     }
 
-    // 彈錯音（暫留呢粒音入前瞻軌跡，如果下一粒繼續彈中後面樂句就會自動追上並撤回誤判）
+    const isBackReplay = (st._backwardHintAt === now);
+
+    // 彈錯音（暫留入前瞻軌跡，若之後連續彈中後面 2–4 粒音就會自動追上並撤回誤判）
     st.stepHadErr = true;
     st.stepWrongCount++;
     st.stats.wrong++;
     st.passWrong++;
     st.stats.streak = 0;
     recordBarError(cur.bar);
-    markKeyVisual(pitch, '#ef4444', 650);
+    markKeyVisual(pitch, isBackReplay ? '#f59e0b' : '#ef4444', 650);
 
     for (const t of cur.targets) {
       if (!st.hitInStep.has(t.pitch)) st.noteMarks.set(t.id, 'err');
@@ -1271,15 +1369,19 @@ window.Practice = (() => {
     paintScoreMarks();
 
     const wantStr = cur.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join(' + ');
-    const hint = st.waitFlow === 'strict'
-      ? '（可按 ⏭ 跳過）'
-      : (st.stepWrongCount >= 2 ? ' · 繼續彈後面就會自動追上，或按 ⏭ 跳過' : '');
-    setFeedback(`✕ 彈錯：你彈咗 ${noteName(pitch)}（目標：${wantStr}）${hint}`, 'err');
+    if (isBackReplay) {
+      setFeedback(`🔄 偵測到你重彈緊前幾粒音，紅線停喺第 ${cur.bar + 1} 小節等你接返上嚟（目標：${wantStr}）`, 'info');
+    } else {
+      const hint = st.waitFlow === 'strict'
+        ? '（可按 ⏭ 跳過）'
+        : (st.stepWrongCount >= 2 ? ' · 連續彈對後面 2–3 粒音會自動銜接，或重彈目標音' : '');
+      setFeedback(`✕ 彈錯：你彈咗 ${noteName(pitch)}（目標：${wantStr}）${hint}`, 'err');
+    }
     const evErr = { t: now, mode: 'wait', bar: cur.bar, q: cur.q, hand: cur.targets[0]?.hand || 'RH', target: cur.targets[0]?.pitch, targetId: cur.targets[0]?.id, expectedVel: cur.targets[0]?.vel || 75, played: pitch, vel: velocity, ok: false, extra: false, retry: true, stepIdx: st.stepIdx, source };
     st.eventLog.push(evErr); st.passEvents.push(evErr);
     if (st.waitFlow !== 'strict') {
       st.lookaheadTrail.push({ pitch, vel: velocity, source, now, errEv: evErr });
-      if (st.lookaheadTrail.length > 8) st.lookaheadTrail.shift();
+      if (st.lookaheadTrail.length > 14) st.lookaheadTrail.shift();
     }
   }
 
@@ -1605,7 +1707,7 @@ window.Practice = (() => {
       return true;
     }
 
-    const clickQ = (m.bar * S.arr.barSteps + m.piece.pos) / 4;
+    const clickQ = (m.piece.tiedFrom && m.piece.notes && m.piece.notes.length) ? (m.piece.notes[0].s / 4) : ((m.bar * S.arr.barSteps + m.piece.pos) / 4);
     if (st.running && st.passEvents.length > 0) st.passSkips++;
     if (st.mode === 'wait') {
       if (st.loopOn && (bar1 < st.loopA || bar1 > st.loopB)) {
@@ -2017,6 +2119,12 @@ window.Practice = (() => {
       renderWeakBars();
     }
     paintScoreMarks();
+    if (st.running && typeof window.ensureSystemView === 'function') {
+      const curB = (st.mode === 'wait' && st.steps[st.stepIdx])
+        ? st.steps[st.stepIdx].bar
+        : Math.max(0, Math.floor(toScoreQ(curQ()) / ((S.arr && S.arr.B) || 4)));
+      setTimeout(() => { if (st.active && st.running) window.ensureSystemView(curB, { force: true }); }, 35);
+    }
   }
 
   // 與底部主速度掣同步
