@@ -145,23 +145,39 @@ window.TheoryNarrator = (() => {
           bar0: i * 4, bar1: Math.min(n - 1, i * 4 + 3), tag: `第 ${i + 1} 段`, desc: '樂句推進'
         }));
 
+    // v70：香港樂手精簡重點講法——畫面保留專業和弦摘要，口語絕唔重複報菜名（唔會同時連讀羅馬數字同每個小節和弦）
+    const dedupSeq = arr => arr.filter((x, i) => x && x !== '—' && (i === 0 || x !== arr[i - 1]));
     phrases.slice(0, 4).forEach((ph, idx) => {
       const slice = report.bars.slice(ph.bar0, ph.bar1 + 1);
-      const chSummary = slice.map(b => b.primaryChord).filter(x => x && x !== '—').slice(0, 4).join(' → ');
-      const rnSummary = slice.map(b => b.primaryRn).filter(x => x && x !== '—').slice(0, 4).join(' → ');
+      const chUniq = dedupSeq(slice.map(b => b.primaryChord));
+      const rnUniq = dedupSeq(slice.map(b => b.primaryRn));
       const avgT = Math.round(slice.reduce((a, b) => a + b.tension.overall, 0) / Math.max(1, slice.length));
-      const moodWord = avgT >= 68 ? '情緒張力高企、推進感強烈' : avgT >= 45 ? '張力溫和起伏、流動感自然' : '氣氛柔和留白、像喺耳邊輕聲講故事';
+      const moodWord = avgT >= 68 ? '張力明顯推高、推進感好強' : avgT >= 45 ? '張力溫和起伏、流動好自然' : '氣氛柔和留白、好似耳邊輕聲講故事';
       const hasLhLead = slice.some(b => b.melody.voiceDialogue === 'lh_lead');
-      const extraObs = hasLhLead
-        ? '特別留意呢幾小節右手退做和弦墊底，由左手接手唱主旋律，做到雙聲部對話效果！'
-        : `呢段和聲走 ${rnSummary || '穩定骨幹'}（${chSummary || '主和聲'}），${moodWord}。`;
+      const colorChord = chUniq.find(c => /maj7|add9|m9|sus|dim|m7b5|\/|m6/.test(c));
+      const rnShort = rnUniq.slice(0, 4).join('–');
+      let extraObs;
+      if (hasLhLead) {
+        extraObs = '呢幾小節右手退做墊底，由左手接手唱主旋律，做到雙聲部對話效果！';
+      } else if (rnUniq.length >= 3 && rnUniq.length <= 4 && !colorChord) {
+        extraObs = `呢段行緊 ${rnShort} 進行，${moodWord}。`;
+      } else if (colorChord && chUniq.length >= 2) {
+        extraObs = `呢段由 ${chUniq[0]} 開局，重點用咗 ${colorChord} 帶出色彩，${moodWord}。`;
+      } else if (chUniq.length >= 2) {
+        extraObs = `呢段以 ${chUniq[0]} 去 ${chUniq[chUniq.length - 1]} 做骨架，${moodWord}。`;
+      } else if (chUniq.length === 1) {
+        extraObs = `呢段穩守喺 ${chUniq[0]} 和聲之上，${moodWord}。`;
+      } else {
+        extraObs = `呢段和聲推進簡潔，${moodWord}。`;
+      }
+      const badgeCh = chUniq.slice(0, 4).join(' → ');
       cards.push({
         id: 'card_ph_' + idx,
         tag: `📖 段落拆解 ${idx + 1}`,
-        title: `${ph.tag || ('第 ' + (idx + 1) + ' 段')}（第 ${ph.bar0 + 1}–${ph.bar1 + 1} 小節）`,
+        title: `${ph.tag || ('第 ' + (idx + 1) + ' 段')}（m${ph.bar0 + 1}–${ph.bar1 + 1}${badgeCh ? ' · ' + badgeCh : ''}）`,
         bar0: ph.bar0,
         bar1: ph.bar1,
-        narration: `嚟到第 ${ph.bar0 + 1} 至 ${ph.bar1 + 1} 小節（${ph.tag || '呢一段'}）。${extraObs} 我哋一齊聽一次呢段嘅原曲織體。`,
+        narration: `第 ${ph.bar0 + 1} 至 ${ph.bar1 + 1} 小節：${extraObs}聽一次原曲感受下。`,
         demos: ['orig']
       });
     });
@@ -271,7 +287,7 @@ window.TheoryNarrator = (() => {
     const sys = [
       '你係一位好似 YouTube「好和弦（Wiwi）」咁生動有趣、極度專業嘅香港廣東話音樂導賞網紅兼流行監製。',
       '【鐵律：零幻覺規則】你必須嚴格只根據以下提供嘅真實樂理 X 光數據去解說，絕唔可以憑空捏造、更改任何小節號或和弦名！',
-      '語氣要貼地、口語化香港廣東話（例如「你有冇留意到呢度…」「一轉呢個和弦即刻有種微酸感…」），每張卡片講稿長度控制喺 55–115 字（約 12–22 秒講完），適合朗讀。',
+      '語氣要貼地、精簡嘅香港樂手夾英文廣東話（例如講整體走向用數字「一五六四進行／二五一收尾」，點出關鍵色彩和弦用「D minor 7／C major 7／C on E／去六級嘅五七」；千祈唔好逐小節報菜名重複讀晒羅馬數字同英文字母！），每張卡片講稿精簡控制喺 45–95 字（約 10–18 秒講完），適合朗讀。',
       '嚴格只回傳單一合法 JSON 物件，唔好輸出任何 Markdown 或多餘解釋。'
     ].join('\n');
 

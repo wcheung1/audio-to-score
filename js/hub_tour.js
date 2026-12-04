@@ -171,7 +171,7 @@ window.HubTour = (() => {
     {
       id: 'hum_melody', cat: 'create', icon: '🎤', title: '哼歌變五線譜',
       fit: '突然有靈感即哼即記', needsScore: false, tourId: null,
-      desc: '對住咪哼一段旋律，自動轉成五線譜音符、幫你校音兼自動配和弦。',
+      desc: 'v71 升級：Tuner 即時音分準星、播基準音 (Do)、0.30 秒起音滑音穩態取音、成段八度防誤跳與手動揀調重算。',
       keywords: '哼歌 唱歌 靈感 轉譜 旋律',
       run: () => { const b = $h('btnHum'); if (b) b.click(); }
     },

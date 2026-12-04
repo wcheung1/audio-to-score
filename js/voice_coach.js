@@ -143,6 +143,188 @@ window.VoiceCoach = (() => {
     if (el) el.hidden = true;
   }
 
+
+  /* ==================== 三、粵語正音預處理 ＋ 香港樂手夾英文精簡和弦讀法（字幕與發音分離） ==================== */
+  const ROMAN_DIGIT_HK = {
+    'I': '一', 'II': '二', 'III': '三', 'IV': '四', 'V': '五', 'VI': '六', 'VII': '七',
+    'i': '一', 'ii': '二', 'iii': '三', 'iv': '四', 'v': '五', 'vi': '六', 'vii': '七'
+  };
+
+  function spellNoteNameHK(letter, acc) {
+    let out = String(letter || '').toUpperCase();
+    if (acc === '#' || acc === '♯') out += ' sharp';
+    else if (acc === 'b' || acc === '♭') out += ' flat';
+    return out;
+  }
+
+  function chordToSpokenHK(sym) {
+    // 香港樂手夾英文精簡讀法：Dm7 → D minor 7、Cmaj7 → C major 7、F#m7 → F sharp minor 7、C/E → C on E
+    const raw = String(sym || '').trim();
+    if (!raw) return '';
+    let body = raw, slash = '';
+    if (!/6\/9$/.test(raw) && raw.includes('/')) {
+      const idx = raw.lastIndexOf('/');
+      const after = raw.slice(idx + 1);
+      if (/^[A-G][#b♯♭]?$/.test(after)) {
+        body = raw.slice(0, idx);
+        slash = after;
+      }
+    }
+    const m = body.match(/^([A-G])([#b♯♭]?)(.*)$/);
+    if (!m) return raw;
+    const rootSpoken = spellNoteNameHK(m[1], m[2]);
+    let q = (m[3] || '').trim();
+    let qSpoken = '';
+    if (q) {
+      if (/^(?:maj9|M9|Δ9)$/.test(q)) qSpoken = 'major 9';
+      else if (/^(?:maj7#11|M7#11)$/.test(q)) qSpoken = 'major 7 sharp 11';
+      else if (/^(?:maj7|M7|Δ7|Δ)$/.test(q)) qSpoken = 'major 7';
+      else if (/^(?:m\(maj7\)|mmaj7|mM7)$/.test(q)) qSpoken = 'minor major 7';
+      else if (/^(?:m7b5|m7♭5|ø7|ø)$/.test(q)) qSpoken = 'half diminished';
+      else if (/^(?:m11)$/.test(q)) qSpoken = 'minor 11';
+      else if (/^(?:m9)$/.test(q)) qSpoken = 'minor 9';
+      else if (/^(?:m7)$/.test(q)) qSpoken = 'minor 7';
+      else if (/^(?:m6\/9)$/.test(q)) qSpoken = 'minor 6 9';
+      else if (/^(?:m6)$/.test(q)) qSpoken = 'minor 6';
+      else if (/^(?:madd9)$/.test(q)) qSpoken = 'minor add 9';
+      else if (/^(?:m)$/.test(q)) qSpoken = 'minor';
+      else if (/^(?:7sus4|7sus)$/.test(q)) qSpoken = '7 sus 4';
+      else if (/^(?:9sus4|9sus)$/.test(q)) qSpoken = '9 sus 4';
+      else if (/^(?:sus4|sus)$/.test(q)) qSpoken = 'sus 4';
+      else if (/^(?:sus2)$/.test(q)) qSpoken = 'sus 2';
+      else if (/^(?:add9)$/.test(q)) qSpoken = 'add 9';
+      else if (/^(?:dim7|°7|o7)$/.test(q)) qSpoken = 'diminished 7';
+      else if (/^(?:dim|°|o)$/.test(q)) qSpoken = 'diminished';
+      else if (/^(?:aug|\+)$/.test(q)) qSpoken = 'augmented';
+      else if (/^(?:6\/9)$/.test(q)) qSpoken = '6 9';
+      else if (/^7b9$|^7♭9$/.test(q)) qSpoken = '7 flat 9';
+      else if (/^7#9$|^7♯9$/.test(q)) qSpoken = '7 sharp 9';
+      else if (/^7#11$|^7♯11$/.test(q)) qSpoken = '7 sharp 11';
+      else if (/^7b13$|^7♭13$/.test(q)) qSpoken = '7 flat 13';
+      else if (/^7#5$|^7\+5$/.test(q)) qSpoken = '7 sharp 5';
+      else if (/^13b9$|^13♭9$/.test(q)) qSpoken = '13 flat 9';
+      else if (/^(?:6|7|9|11|13)$/.test(q)) qSpoken = q;
+      else qSpoken = q.replace(/#/g, ' sharp ').replace(/♯/g, ' sharp ').replace(/b/g, ' flat ').replace(/♭/g, ' flat ');
+    }
+    let out = qSpoken ? `${rootSpoken} ${qSpoken}` : rootSpoken;
+    if (slash) {
+      const sm = slash.match(/^([A-G])([#b♯♭]?)$/);
+      if (sm) out += ' on ' + spellNoteNameHK(sm[1], sm[2]);
+    }
+    return out;
+  }
+
+  function romanTokenToNumberHK(tok) {
+    const m = String(tok || '').trim().match(/^([b♭#♯]?)(VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)/);
+    if (!m) return null;
+    const pre = (m[1] === 'b' || m[1] === '♭') ? '降' : (m[1] === '#' || m[1] === '♯') ? '升' : '';
+    const num = ROMAN_DIGIT_HK[m[2]];
+    return num ? (pre + num) : null;
+  }
+
+  function romanToSpokenHK(rn) {
+    const raw = String(rn || '').trim();
+    if (!raw) return '';
+    const sec = raw.match(/^(?:sub)?(V)(7|9|13)?\/([b♭#♯]?(?:VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i))$/);
+    if (sec) {
+      const isSub = raw.startsWith('sub');
+      const tgt = romanTokenToNumberHK(sec[3]) || sec[3];
+      const q = sec[2] ? ('五' + sec[2]) : '五級';
+      return isSub ? `去${tgt}級嘅三全音代理` : `去${tgt}級嘅${q}`;
+    }
+    if (/^iv6$/i.test(raw) && raw[0] === 'i') return '借用 minor 四級 6';
+    if (raw === 'iv' || raw === 'ivm' || raw === 'IVm' || raw === 'IVm6') return raw.endsWith('6') ? '借用 minor 四級 6' : '借用 minor 四級';
+    if (/^[b♭]VI(?:maj7|add9)?$/.test(raw)) return '降六級';
+    if (/^[b♭]VII(?:add9|7|9)?$/.test(raw)) return '降七級';
+    if (/^[b♭]III(?:maj7)?$/.test(raw)) return '降三級';
+
+    const m = raw.match(/^([b♭#♯]?)(VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)(.*)$/);
+    if (!m) return raw;
+    const pre = (m[1] === 'b' || m[1] === '♭') ? '降' : (m[1] === '#' || m[1] === '♯') ? '升' : '';
+    const deg = ROMAN_DIGIT_HK[m[2]];
+    const isLower = m[2] === m[2].toLowerCase();
+    const rest = m[3] || '';
+    if (/ø|m7b5/.test(rest)) return `半減${pre}${deg}級`;
+    if (/°7|dim7/.test(rest)) return `減七${pre}${deg}級`;
+    if (/°|dim/.test(rest)) return `減${pre}${deg}級`;
+    if (/\+|aug/.test(rest)) return `增${pre}${deg}級`;
+    if (/maj7/.test(rest)) return `${pre}${deg}級 major 7`;
+    if (/^7sus4$/.test(rest)) return `${pre}${deg}級 7 sus 4`;
+    if (/^7$/.test(rest)) return `${pre}${deg}七`;
+    if (isLower && (m[2] === 'iv' || m[2] === 'i' || m[2] === 'v')) return `minor ${pre}${deg}級${rest ? ' ' + rest : ''}`;
+    return `${pre}${deg}級`;
+  }
+
+  function prepareCantoneseTTS(text) {
+    let s = String(text || '').trim();
+    if (!s) return '';
+
+    // 1. 保護本身正音係「蛋(daan6)」嘅詞，絕唔誤改做「壇」
+    const protectWords = [
+      '彈性速度', '彈性', '彈力', '反彈', '彈跳', '彈開', '彈弓',
+      '子彈', '炸彈', '彈出視窗', '彈窗', '彈出報告', '彈返出嚟', '彈返轉頭'
+    ];
+    const placeholders = [];
+    protectWords.forEach((w, idx) => {
+      if (s.includes(w)) {
+        const tok = `§§P${idx}§§`;
+        placeholders.push([tok, w]);
+        s = s.split(w).join(tok);
+      }
+    });
+
+    // 2. 副屬／借用和弦語法
+    s = s.replace(/\b(?:sub)?V(?:7|9|13)?\/[b♭#♯]?(?:VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)\b/g, m => romanToSpokenHK(m));
+    s = s.replace(/\bIVm6\b/g, '借用 minor 四級 6').replace(/\bIVm\b/g, '借用 minor 四級');
+
+    // 3. 連續羅馬數字進行（如 I–V–vi–IV、ii–V–I、IV → V → iii → vi）：轉成精簡「一五六四」「二五一」講法（兼容所有舊版 iPad Safari，唔用 lookbehind）
+    const rnUnit = '(?:[b♭#♯]?(?:VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)(?:maj7|m7b5|7sus4|dim7|°7|ø7|°|ø|\\+|7|6)?)';
+    const rnChainRe = new RegExp(`(^|[^A-Za-z])(${rnUnit}(?:\\s*(?:→|–|—|-)\\s*${rnUnit}){1,7})(?![A-Za-z])`, 'g');
+    s = s.replace(rnChainRe, (_, pre, full) => {
+      const parts = full.split(/\s*(?:→|–|—|-)\s*/).filter(Boolean);
+      const nums = parts.map(romanTokenToNumberHK);
+      if (nums.every(Boolean)) return pre + nums.join('');
+      return pre + parts.map(romanToSpokenHK).join(' 去 ');
+    });
+
+    // 4. 單個羅馬級數（避免誤傷 iPad / AI / MIDI / V4）
+    s = s.replace(/(^|[^A-Za-z0-9])([b♭#♯]?(?:VII|VI|IV|III|II|vii|vi|iv|iii|ii)(?:maj7|m7b5|7sus4|dim7|°7|ø7|°|ø|7|6)?)(?![A-Za-z0-9])/g, (_, pre, m) => pre + romanToSpokenHK(m));
+    s = s.replace(/(^|[^A-Za-z0-9])((?:I|V|i|v)(?:7|maj7|ø7|°7))(?![A-Za-z0-9])/g, (_, pre, m) => pre + romanToSpokenHK(m));
+
+    // 5. 香港樂手夾英文和弦讀法（Dm7 → D minor 7, Cmaj7 → C major 7, C/E → C on E, F#m7 → F sharp minor 7）
+    const chordRe = /(^|[^A-Za-z])([A-G](?:[#b♯♭]?)(?:maj9|maj7#11|maj7|M7|m\(maj7\)|mmaj7|m7b5|m7♭5|m11|m9|m7|m6\/9|m6|madd9|m|7sus4|9sus4|sus4|sus2|add9|dim7|dim|aug|6\/9|7b9|7#9|7#11|7b13|7#5|13b9|13|11|9|7|6|°7|°|ø7|ø|\+)?(?:\/[A-G][#b♯♭]?)?)(?![A-Za-z0-9])/g;
+    s = s.replace(chordRe, (match, pre, sym) => {
+      if (sym.length <= 1) return match;
+      if (/^[A-G][#b♯♭]?[0-58]$/.test(sym)) {
+        const nm = sym.match(/^([A-G])([#b♯♭]?)([0-58])$/);
+        return nm ? `${pre}${spellNoteNameHK(nm[1], nm[2])} ${nm[3]}` : match;
+      }
+      return pre + chordToSpokenHK(sym);
+    });
+
+    // 6. 表情與力度記號口語化
+    s = s.replace(/\bpp\s*sub\.?/gi, '突然極輕')
+      .replace(/\bp\s*sub\.?/gi, '突然轉輕')
+      .replace(/\b(?:pp)\b/g, '極輕')
+      .replace(/\b(?:ff)\b/g, '極強')
+      .replace(/\b(?:mf)\b/g, '中強')
+      .replace(/\b(?:mp)\b/g, '中輕')
+      .replace(/\bbroader\b/gi, '漸寬放慢')
+      .replace(/\bcresc\.?/gi, '漸強')
+      .replace(/\brit\.?/gi, '漸慢')
+      .replace(/\s*→\s*/g, ' 去 ');
+
+    // 7. 廣東話正音修正：音樂語境「彈」讀第四聲「壇」(taan4)；重複語境「重」讀第四聲「從」(cung4)
+    s = s.replace(/重(彈|新|複|覆|練|播|來|計|頭|試)/g, '從$1');
+    s = s.replace(/彈/g, '壇');
+
+    // 8. 還原保護詞
+    for (const [tok, orig] of placeholders) {
+      s = s.split(tok).join(orig);
+    }
+    return s;
+  }
+
   /* ==================== 三、核心發聲與即時讓路（Barge-In） ==================== */
   let _pendingSpeakDone = null;
   let _pendingSpeakTimer = null;
@@ -186,7 +368,7 @@ window.VoiceCoach = (() => {
       _pendingSpeakDone = r => resolve({ ...r, spoken: true });
       try {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(clean);
+        const u = new SpeechSynthesisUtterance(prepareCantoneseTTS(clean));
         const v = pickVoice();
         if (v) u.voice = v;
         u.lang = (v && v.lang) ? v.lang : 'zh-HK';
@@ -235,7 +417,7 @@ window.VoiceCoach = (() => {
     if (!hasSpeechAPI()) return false;
     try {
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(clean);
+      const u = new SpeechSynthesisUtterance(prepareCantoneseTTS(clean));
       const v = pickVoice();
       if (v) u.voice = v;
       u.lang = (v && v.lang) ? v.lang : 'zh-HK';
@@ -505,6 +687,9 @@ window.VoiceCoach = (() => {
     analyzePassForCoaching,
     buildTechniqueTipHK,
     buildActionCue,
-    buildPassCoaching
+    buildPassCoaching,
+    prepareCantoneseTTS,
+    chordToSpokenHK,
+    romanToSpokenHK
   };
 })();

@@ -643,7 +643,7 @@ window.UserGuide = (() => {
         <div class="gd-head">
           <div class="gd-head-top">
             <div>
-              <h2>❓ Music Editor v69 功能說明與操作速查（安全・穩定・架構全面升級版）</h2>
+              <h2>❓ Music Editor v71 功能說明與操作速查</h2>
               <div class="gd-head-sub">搵唔到某個功能點玩？打關鍵字搜尋或撳分類，每張卡都附有步驟同「一鍵直達」按鈕。</div>
             </div>
             <button type="button" class="gd-btn" id="gdClose">✕ 關閉（Esc）</button>

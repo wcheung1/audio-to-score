@@ -2852,10 +2852,83 @@ const HumUI=(()=>{
     const [bt,bu]=meter.split('/').map(Number); B=bu===8?bt/2:bt; spb=60/bpm; return bpm; }
   function beatDots(){ const n=meter==='6/8'?6:B; $('hmBeat').innerHTML=Array.from({length:n},(_,i)=>`<i${i===0?' class="down"':''}></i>`).join(''); }
 
-  /* ---------- 揀咪、測試咪 ---------- */
+  /* ---------- 揀咪、測試咪、Tuner 音分準星與基準音 (v71) ---------- */
   // 唱歌唔好開「降噪」同「自動音量」：佢哋會當長音係噪音，錄出嚟斷斷續續；回音消除只係冇戴耳筒又有伴奏先開
-  function micConstraints(){ const id=$('hmMic').value, ec=!!$('hmBack').value && !$('hmPhones').checked;
-    return {audio:{...(id?{deviceId:{exact:id}}:{}), echoCancellation:ec, noiseSuppression:false, autoGainControl:false, channelCount:1}}; }
+  function micConstraints(tier=0){
+    const id=$('hmMic').value, ec=!!$('hmBack').value && !$('hmPhones').checked;
+    if(tier===0) return {audio:{...(id?{deviceId:{ideal:id}}:{}), echoCancellation:ec, noiseSuppression:false, autoGainControl:false}};
+    if(tier===1) return {audio:{echoCancellation:ec, noiseSuppression:false, autoGainControl:false}};
+    return {audio:true};
+  }
+  async function getHumStream(){
+    let lastErr=null;
+    for(const tier of [0,1,2]){
+      try{ return await navigator.mediaDevices.getUserMedia(micConstraints(tier)); }
+      catch(err){
+        lastErr=err;
+        const n=err&&err.name||'';
+        if(n==='NotAllowedError'||n==='PermissionDeniedError'||n==='SecurityError') break;
+      }
+    }
+    throw lastErr || new Error('無法開啟麥克風');
+  }
+  let tnrSmooth=0, refOsc=null, refTimer=null;
+  function updateTunerGauge(midiVal){
+    const nEl=$('hmTnrNote'), ndEl=$('hmTnrNeedle'), cEl=$('hmTnrCents'), hEl=$('hmTnrHz');
+    if(!nEl || !ndEl) return;
+    if(midiVal==null || isNaN(midiVal)){
+      nEl.textContent='—'; nEl.className='hm-tnr-note';
+      ndEl.style.left='50%'; ndEl.className='hm-tnr-needle';
+      if(cEl) cEl.textContent=test?'唱「噠 / 啦」試音…':(state==='count'||state==='rec'?'等緊你唱…':'撳「🎙 測試咪」或錄音即睇音準');
+      if(hEl) hEl.textContent='YIN ±1 cent';
+      return;
+    }
+    const rMidi=Math.round(midiVal), rawC=(midiVal-rMidi)*100;
+    tnrSmooth = Math.abs(rawC-tnrSmooth)>35 ? rawC : (tnrSmooth*0.55 + rawC*0.45);
+    const c=Math.round(tnrSmooth), absC=Math.abs(c);
+    const hz=(440*Math.pow(2,(midiVal-69)/12)).toFixed(1);
+    const cls = absC<=10 ? 'ok' : absC<=25 ? 'near' : 'off';
+    const pct = Math.max(4, Math.min(96, 50 + (c/50)*46));
+    nEl.textContent=nn(rMidi); nEl.className='hm-tnr-note '+cls;
+    ndEl.style.left=pct+'%'; ndEl.className='hm-tnr-needle '+cls;
+    if(cEl) cEl.textContent = absC<=10 ? `✓ 音準完美 (${c>=0?'+':''}${c}¢)` : (c>0 ? `偏高 +${c}¢` : `偏低 ${c}¢`);
+    if(hEl) hEl.textContent = `${hz} Hz`;
+  }
+  function stopRefTone(){
+    if(refTimer){ clearTimeout(refTimer); refTimer=null; }
+    if(refOsc){ try{ refOsc.stop(); refOsc.disconnect(); }catch(e){} refOsc=null; }
+    if($('hmRefTone')) $('hmRefTone').textContent='🔔 播基準音 (Do)';
+  }
+  async function playRefTone(){
+    if(refOsc){ stopRefTone(); return; }
+    let tonicPc=0, kLabel='C4';
+    const rk=$('hmResKey') && $('hmResKey').value;
+    if($('hmBack').value){ tonicPc=+$('hmKey').value||0; kLabel=NN[tonicPc]+'4'; }
+    else if(rk && rk!=='auto'){ const [f,mode]=rk.split(':'); const tMaj=(((+f)*7)%12+12)%12; tonicPc=mode==='minor'?(tMaj+9)%12:tMaj; kLabel=NN[tonicPc]+'4'; }
+    const midi=60+tonicPc, hz=440*Math.pow(2,(midi-69)/12);
+    try{
+      AudioUnlock.kick();
+      if(typeof sampler!=='undefined' && sampler){
+        sampler.triggerAttackRelease(Tone.Frequency(midi,'midi').toNote(), 1.35, undefined, 0.72);
+        if($('hmRefTone')) $('hmRefTone').textContent=`🔊 播放中 (${kLabel})`;
+        refTimer=setTimeout(()=>stopRefTone(), 1350);
+        return;
+      }
+      ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+      await ctx.resume();
+      const osc=ctx.createOscillator(), gn=ctx.createGain();
+      osc.type='triangle'; osc.frequency.value=hz;
+      const now=ctx.currentTime;
+      gn.gain.setValueAtTime(0.001, now);
+      gn.gain.linearRampToValueAtTime(0.22, now+0.04);
+      gn.gain.exponentialRampToValueAtTime(0.001, now+1.3);
+      osc.connect(gn); gn.connect(ctx.destination);
+      osc.start(now); osc.stop(now+1.35);
+      refOsc=osc;
+      if($('hmRefTone')) $('hmRefTone').textContent=`🔊 播放中 (${kLabel})`;
+      refTimer=setTimeout(()=>stopRefTone(), 1350);
+    }catch(e){ stopRefTone(); }
+  }
   function micErr(err){ const n=err&&err.name||'';
     if(n==='NotAllowedError'||n==='PermissionDeniedError') return '瀏覽器冇俾用咪：撳網址列左邊嘅 🔒（或者右邊有斜線嘅 🎤）→「麥克風」揀「允許」，再撳一次。仲係唔得：Windows「設定 → 私隱權與安全性 → 麥克風」打開「麥克風存取」同「讓桌面應用程式存取麥克風」。';
     if(n==='NotFoundError'||n==='DevicesNotFoundError') return '搵唔到咪：檢查有冇插好；Windows「設定 → 系統 → 音效 → 輸入」揀返個咪，再撳「🎙 測試咪」。';
@@ -2871,31 +2944,36 @@ const HumUI=(()=>{
       if([...sel.options].some(o=>o.value===cur)) sel.value=cur;
       if(!ds.length) $('hmMicMsg').textContent='部機搵唔到任何咪。'; }catch(e){} }
   let test=null;
-  async function micTest(){ if(test){ stopTest(); return; } if(!micSupported()) return; stopPreview();
+  async function micTest(){ if(test){ stopTest(); return; } if(!micSupported()) return; stopPreview(); stopRefTone();
     try{ ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); await ctx.resume(); AudioUnlock.session('play-and-record');
-      const st=await navigator.mediaDevices.getUserMedia(micConstraints()); await listMics();
+      const st=await getHumStream(); await listMics();
       const src=ctx.createMediaStreamSource(st), an=ctx.createAnalyser(), mute=ctx.createGain(); mute.gain.value=0; an.fftSize=2048; src.connect(an); an.connect(mute); mute.connect(ctx.destination); const buf=new Float32Array(an.fftSize), lt=Hum.liveTracker(ctx.sampleRate);
-      const tr=st.getAudioTracks()[0]; test={st, src, an, t0:performance.now(), peak:0, raf:0};
-      $('hmMicTest').textContent='■ 停止測試'; $('hmMicMsg').textContent=`用緊：${tr&&tr.label||'預設咪'} — 講嘢或者唱歌試下`;
+      const tr=st.getAudioTracks()[0]; test={st, src, an, mute, t0:performance.now(), peak:0, raf:0, warned:false};
+      $('hmMicTest').textContent='■ 停止測試'; $('hmMicMsg').textContent=`用緊：${tr&&tr.label||'預設咪'} — 唱一聲「啦」睇下面準星`;
+      updateTunerGauge(NaN);
       const loop=()=>{ if(!test) return; an.getFloatTimeDomainData(buf); let e=0; for(const v of buf) e+=v*v; const rms=Math.sqrt(e/buf.length);
         const db=20*Math.log10(rms+1e-9); $('hmLvl').style.width=Math.max(0,Math.min(100,(db+60)/50*100))+'%'; test.peak=Math.max(test.peak,rms);
         const fr=lt.push(buf.slice(buf.length-Math.round(ctx.sampleRate/60))); const last=fr.filter(f=>!isNaN(f.midi)).pop();
-        if(last) $('hmMicMsg').textContent=`收到聲 ✓ 你唱緊：${nn(last.midi)}`;
-        else if(performance.now()-test.t0>4000 && test.peak<0.003) $('hmMicMsg').textContent='好似收唔到聲：個咪可能靜音咗、音量太細或者揀錯咗，試下揀另一個咪。';
+        if(last){ $('hmMicMsg').textContent=`收到聲 ✓ 你唱緊：${nn(last.midi)}`; updateTunerGauge(last.midi); }
+        else if(performance.now()-test.t0>3500 && test.peak<0.003){
+          $('hmMicMsg').textContent='⚠ 收唔到聲：請睇下面 3 步排查（Windows 關閉「音訊增強」或換另一個咪）';
+          if(!test.warned && $('hmMicHelp')){ test.warned=true; $('hmMicHelp').hidden=false; }
+        }
         test.raf=requestAnimationFrame(loop); };
       loop();
-    }catch(err){ console.warn(err); stopTest(); $('hmMicMsg').textContent=micErr(err); status(micErr(err)); } }
-  function stopTest(){ if(!test){ $('hmMicTest').textContent='🎙 測試咪'; return; } cancelAnimationFrame(test.raf); try{ test.src.disconnect(); }catch(e){} test.st.getTracks().forEach(t=>t.stop()); test=null;
-    $('hmMicTest').textContent='🎙 測試咪'; $('hmLvl').style.width='0'; AudioUnlock.session('playback'); }
+    }catch(err){ console.warn(err); stopTest(); $('hmMicMsg').textContent=micErr(err); status(micErr(err)); if($('hmMicHelp')) $('hmMicHelp').hidden=false; } }
+  function stopTest(){ if(!test){ $('hmMicTest').textContent='🎙 測試咪'; return; } cancelAnimationFrame(test.raf); try{ test.src.disconnect(); if(test.mute) test.mute.disconnect(); }catch(e){} test.st.getTracks().forEach(t=>t.stop()); test=null;
+    $('hmMicTest').textContent='🎙 測試咪'; $('hmLvl').style.width='0'; updateTunerGauge(NaN); AudioUnlock.session('playback'); }
   /* ---------- 錄音 ---------- */
   async function start(){
     if(!micSupported()) return;
     stopAll(); stopPreview(); stopTest();
     const bpm=readSettings(); beatDots();
+    stopRefTone();
     try{
       ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); await ctx.resume(); AudioUnlock.session('play-and-record');
-      stream=await navigator.mediaDevices.getUserMedia(micConstraints()); listMics();
-    }catch(err){ console.warn(err); status(micErr(err)); $('hmMicMsg').textContent=micErr(err); return; }
+      stream=await getHumStream(); listMics();
+    }catch(err){ console.warn(err); status(micErr(err)); $('hmMicMsg').textContent=micErr(err); if($('hmMicHelp')) $('hmMicHelp').hidden=false; return; }
     recSR=ctx.sampleRate; chunks=[]; ts0=null; frames=[]; result=null; $('hmResult').hidden=true; source='mic'; upFile=null;
     live=Hum.liveTracker(recSR);
     srcNode=ctx.createMediaStreamSource(stream); sink=ctx.createGain(); sink.gain.value=0; sink.connect(ctx.destination);
@@ -2960,9 +3038,17 @@ const HumUI=(()=>{
       const barS=(meter==='6/8'?3:B)*spb; if(rec.segs.some(s=>s.start<rec.t0-0.1 && s.end>rec.t0-barS)) rec.t0-=barS; }
     state='done'; refresh(); draw();
   }
+  function parseManualResKey(){
+    const v=$('hmResKey') && $('hmResKey').value;
+    if(!v || v==='auto') return null;
+    const [fStr, mode]=v.split(':'), f=+fStr;
+    const tMaj=(((f*7)%12)+12)%12, tonic=mode==='minor'?(tMaj+9)%12:tMaj;
+    const k={tonic, mode:mode||'major', fifths:f}; k.name=Core.keyName(k); return k;
+  }
   function refresh(){
     if(!rec || !rec.segs) return;
-    const oct=$('hmOct').value; const opts={snap:$('hmSnap').checked, octave:oct==='auto'?'auto':+oct, detectKey:rec.backing?(()=>({...rec.backing.key})):Core.detectKey};
+    const oct=$('hmOct').value, manKey=parseManualResKey();
+    const opts={snap:$('hmSnap').checked, octave:oct==='auto'?'auto':+oct, key:manKey, detectKey:rec.backing?(()=>({...rec.backing.key})):Core.detectKey};
     const cl=Hum.clean(rec.segs, +$('hmClean').value); let segs=cl.notes; rec.removed=cl.removed;
     if(source==='mic'){ segs=segs.map(s=>({...s, start:s.start-rec.t0, end:s.end-rec.t0})); Object.assign(opts,{bpm:rec.bpm, t0:0, grid:+$('hmGrid').value}); }
     result=Hum.finalize(segs, opts);
@@ -3020,11 +3106,12 @@ const HumUI=(()=>{
     if(recording){ g.fillStyle='rgba(248,113,113,.9)'; g.fillRect(X(now),0,2,H);
       const last=frames.slice(-4).filter(f=>!isNaN(f.midi)); const cur=last.length?last[last.length-1].midi:NaN;
       $('hmNote').innerHTML=isNaN(cur)?'<small>（等緊你唱）</small>':`${nn(cur)}<small>${Math.round((cur-Math.round(cur))*100)>=0?'+':''}${Math.round((cur-Math.round(cur))*100)} 音分</small>`;
+      updateTunerGauge(cur);
       const tt=ctx.currentTime, cs=HumUI.clickSpb||spb, per=meter==='6/8'?6:B; const k=Math.floor((tt-Tc)/cs+1e-6);
       const dots=$('hmBeat').children; for(let i=0;i<dots.length;i++) dots[i].classList.toggle('on', k>=0 && k%per===i && (tt-Tc-k*cs)<0.18);
       $('hmBig').textContent = state==='count' ? String(Math.max(1, Math.ceil((T1-tt)/cs))) : '';
       raf=requestAnimationFrame(draw);
-    } else { $('hmNote').innerHTML=''; for(const d of $('hmBeat').children) d.classList.remove('on'); }
+    } else { $('hmNote').innerHTML=''; if(!test) updateTunerGauge(NaN); for(const d of $('hmBeat').children) d.classList.remove('on'); }
   }
 
   /* ---------- 試聽 ---------- */
@@ -3056,7 +3143,8 @@ const HumUI=(()=>{
     S.pedal=[]; S.midiUrl=null; S.sourceLabel='哼歌';
     if(source==='mic'){
       const [bt,bu]=meter.split('/').map(Number), Bq=bu===8?bt/2:bt;
-      S.fixed={bpm:rec.bpm, key:rec.backing?rec.backing.key:null, B:Bq, meter:bu===8?{beats:bt,beatType:bu}:null}; S.opts.bpm=null; S.opts.B=Bq; ensureTimesig(Bq, S.fixed.meter);
+      const chosenKey=parseManualResKey() || (rec.backing?rec.backing.key:null) || (result&&result.key?result.key:null);
+      S.fixed={bpm:rec.bpm, key:chosenKey, B:Bq, meter:bu===8?{beats:bt,beatType:bu}:null}; S.opts.bpm=null; S.opts.B=Bq; ensureTimesig(Bq, S.fixed.meter);
       S.audioFile=wavFile();
     } else { S.fixed=null; S.opts.B=parseTS($('timesig').value).B||4; S.opts.bpm=$('hmFileBpm').checked?readSettings():null; S.audioFile=upFile; }
     if(audioEl.src) try{ URL.revokeObjectURL(audioEl.src); }catch(e){}
@@ -3086,15 +3174,26 @@ const HumUI=(()=>{
   (function(){ $('hmBack').innerHTML+=Object.entries(Arranger.STYLES).map(([id,st])=>`<option value="${id}">${st.name}</option>`).join('');
     $('hmProg').innerHTML=Object.entries(Arranger.PROGS).map(([id,p])=>`<option value="${id}">${p.name}</option>`).join('')+'<option value="custom">自己輸入…</option>';
     $('hmKey').innerHTML=[0,7,2,9,4,5,10,3,8,1,6,11].map(t=>{ const k=majKey(t), m={...k,mode:'minor'}; return `<option value="${t}">${k.name} 大調 / ${Core.keyName(m).replace(/m$/,'')} 小調</option>`; }).join('');
+    if($('hmResKey')){
+      let rkHtml='<option value="auto">自動偵測</option>';
+      for(const f of [0,1,2,3,4,5,6,-1,-2,-3,-4,-5,-6]) rkHtml+=`<option value="${f}:major">${Core.MAJOR_NAMES[f]} 大調</option>`;
+      for(const f of [0,1,2,3,4,5,6,-1,-2,-3,-4,-5,-6]) rkHtml+=`<option value="${f}:minor">${Core.MINOR_NAMES[f].replace('m','')} 小調</option>`;
+      $('hmResKey').innerHTML=rkHtml;
+    }
     const sync=()=>{ const on=!!$('hmBack').value; document.querySelectorAll('.hmbk').forEach(e=>e.hidden=!on || (e.id==='hmProgTextL' && $('hmProg').value!=='custom'));
       if(on && $('hmBack').value==='waltz') $('hmMeter').value='3/4'; };
     $('hmBack').onchange=()=>{ const st=$('hmBack').value; if(st==='jaycn') $('hmProg').value='cn'; else if(st==='jayrnb') $('hmProg').value='rnb'; else if(st==='jay') $('hmProg').value='jayCanon'; sync(); readSettings(); beatDots(); };
     $('hmProg').onchange=sync; sync(); })();
-  $('btnHum').onclick=()=>{ $('humDlg').hidden=false; readSettings(); beatDots(); listMics(); setTimeout(()=>{ sizeCv(); draw(); },30); };
+  const openHumDlg=()=>{ $('humDlg').hidden=false; readSettings(); beatDots(); listMics(); updateTunerGauge(NaN); setTimeout(()=>{ sizeCv(); draw(); },30); };
+  $('btnHum').onclick=openHumDlg;
+  if($('btnEmptyHum')) $('btnEmptyHum').onclick=openHumDlg;
+  if($('hmRefTone')) $('hmRefTone').onclick=playRefTone;
+  if($('hmMicHelpBtn')) $('hmMicHelpBtn').onclick=()=>{ if($('hmMicHelp')) $('hmMicHelp').hidden=!$('hmMicHelp').hidden; };
   $('hmRec').onclick=start; $('hmStop').onclick=stop;
   $('hmRedo').onclick=()=>{ stopPreview(); start(); };
-  $('hmClose').onclick=()=>{ stopTest(); if(state==='count'||state==='rec'){ release(); state='idle'; $('hmStop').hidden=true; $('hmRec').hidden=false; } stopPreview(); $('humDlg').hidden=true; };
+  $('hmClose').onclick=()=>{ stopTest(); stopRefTone(); if(state==='count'||state==='rec'){ release(); state='idle'; $('hmStop').hidden=true; $('hmRec').hidden=false; } stopPreview(); $('humDlg').hidden=true; };
   $('hmSnap').onchange=refresh; $('hmOct').onchange=refresh; $('hmGrid').onchange=refresh;
+  if($('hmResKey')) $('hmResKey').onchange=refresh;
   $('hmScoop').onchange=()=>{ if(rec && rec.tr) analyse(); };
   try{ const v=localStorage.getItem('os.humClean'); if(v!=null) $('hmClean').value=v; }catch(e){}
   $('hmClean').onchange=()=>{ try{ localStorage.setItem('os.humClean',$('hmClean').value); }catch(e){} refresh(); };

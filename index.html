@@ -117,7 +117,7 @@
           <button data-exp="abc">ABC 記譜 (.abc)<small>純文字樂譜格式</small></button>
         </div>
       </div>
-      <button class="btn" id="btnGuide" title="Music Editor v69 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
+      <button class="btn" id="btnGuide" title="Music Editor v71 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
     </div>
   </header>
   <div class="sl-tabbar" id="slTabBar" hidden></div>
@@ -231,7 +231,7 @@
     <div class="overlay" id="empty">
       <div class="card" style="max-width:780px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <h2 style="margin:0">👋 歡迎使用 Music Editor v69（安全・穩定・架構全面升級版）</h2>
+          <h2 style="margin:0">👋 歡迎使用 Music Editor v71（哼歌 Tuner 準星＋0.3秒穩態取音・裝飾音陪練・正音粵語）</h2>
           <button type="button" class="btn primary" id="btnEmptyOpenHub">🏠 打開「我要做乜？」主控台</button>
         </div>
         <p style="margin:6px 0 4px">唔使記掣喺邊！先揀你而家最想做嘅事，或者直接喺下面拖入音頻／樂譜檔：</p>
@@ -244,7 +244,7 @@
         </div>
         <h3 style="margin:8px 0 4px;font-size:14px;color:#334155">或直接拖入錄音／影片 AI 轉五線譜：</h3>
         <div class="drop" id="drop"><strong>拖個音頻檔落嚟，或者撳呢度揀檔案</strong>MP3 / M4A / WAV / FLAC / OGG / WhatsApp 語音（.opus）/ MP4 影片</div>
-        <p style="margin-top:-4px">冇錄音？可以撳上面 <b>🎤 哼歌</b>，對住咪哼一段旋律。</p>
+        <div class="empty-hum-row"><span>冇錄音？</span><button type="button" class="btn primary" id="btnEmptyHum">🎤 立即哼歌變五線譜</button><span class="muted">（平時亦可喺頂部「📂 開譜 / 錄音 ▾ → 🎤 哼歌變五線譜」打開）</span></div>
         <div class="job" id="job">
           <div><b id="jobName">—</b> <span id="jobDur" style="color:#6b7580"></span></div>
           <div class="row">分析範圍：由 <input type="number" id="clipStart" min="0" step="1" value="0"> 秒 至 <input type="number" id="clipEnd" min="1" step="1"> 秒
@@ -390,8 +390,8 @@
 </div>
 <div class="modal" id="humDlg" hidden>
   <div class="card" style="max-width:880px">
-    <h2>🎤 哼歌 / 唱歌 → 旋律</h2>
-    <p class="muted">對住咪哼或者唱一段旋律（用「啦」「嗯」「噠」都得），會自動變成音符同五線譜。戴耳筒聽節拍器最準；冇耳筒就揀「只閃燈」。</p>
+    <h2>🎤 哼歌 / 唱歌 → 旋律 <small class="muted" style="font-size:13px;font-weight:500">v71 · Tuner 音分準星 ＋ 0.3秒起音校準</small></h2>
+    <p class="muted">建議用開口音<b>「噠 (daa)」或「啦 (laa)」</b>對住咪唱（比閉嘴「嗯」準得多！）。開唱前先撳「🔔 播基準音 (Do)」定調，戴耳筒聽節拍器或揀「只閃燈」最準確。</p>
     <div class="humset">
       <label>速度 BPM <input type="number" id="hmBpm" value="80" min="40" max="200" step="1"></label>
       <label>拍號 <select id="hmMeter"><option value="4/4">4/4</option><option value="3/4">3/4</option><option value="2/4">2/4</option><option value="6/8">6/8</option></select></label>
@@ -407,9 +407,28 @@
     </div>
     <div class="humset hmmic">
       <label title="電腦有幾個咪（例如手提電腦內置咪、耳筒咪、USB 咪）就喺度揀">🎙 咪 <select id="hmMic"><option value="">預設（系統揀嗰個）</option></select></label>
-      <button class="btn" id="hmMicTest" title="試下個咪收唔收到聲：講嘢 / 唱歌，條綠色會郁，仲會顯示你唱緊咩音">🎙 測試咪</button>
+      <button class="btn" id="hmMicTest" title="試下個咪收唔收到聲：對住咪唱「啦」，睇住下面 Tuner 音分準星同綠色音量條">🎙 測試咪</button>
+      <button class="btn" id="hmRefTone" title="先播 1 秒目前調號嘅主音（Do）幫你定準音高，開哼就唔會飄調">🔔 播基準音 (Do)</button>
       <span class="miclvl" title="咪音量"><i id="hmLvl"></i></span><span id="hmMicMsg" class="muted"></span>
       <label title="戴耳筒：唔使開「回音消除」，錄音會清楚好多、唔會斷斷續續。冇戴耳筒又開咗伴奏先會開回音消除。"><input type="checkbox" id="hmPhones"> 戴緊耳筒</label>
+      <button class="btn" id="hmMicHelpBtn" title="電腦或 iPad 收唔到咪聲、或者音準唔穩定？撳呢度睇 3 步快速排查">🛠️ 收唔到聲點算？</button>
+    </div>
+    <div class="hm-mic-help" id="hmMicHelp" hidden>
+      <b>🛠️ 電腦／iPad 收唔到咪聲或走音？3 步即刻搞掂：</b>
+      <ol>
+        <li><b>Windows 必關「音訊增強 / AI 降噪」（最常見元兇）</b>：打開 Windows「設定 → 系統 → 音效 → 輸入 → 點入你嘅咪高峰 → <b>音訊增強</b>」改為<b>關閉</b>（否則系統會把哼歌長音當成冷氣雜音切走！）。</li>
+        <li><b>確認用安全網址開啟並允許權限</b>：電腦請雙擊 <code>1_Open_Web.bat</code>（localhost）或用 GitHub Pages <code>https://</code> 開啟（直接雙擊 index.html 瀏覽器會封鎖咪高峰）；網址列左邊鎖頭圖示需設「麥克風：允許」，並試喺上方「🎙 咪」切換其他輸入裝置。</li>
+        <li><b>提升 iPad / 電腦音準秘訣</b>：改唱清晰開口音<b>「噠 / 啦」</b>取代閉嘴「嗯」；冇戴耳筒時將節拍器改為<b>「只閃燈」</b>避免喇叭聲回灌干擾音高；錄完覺得估錯調可直接喺下方「調號」手動揀調重算！</li>
+      </ol>
+    </div>
+    <div class="hm-tuner" id="hmTunerBar" title="似 Tuner T1 嘅即時音準準星：中央綠區代表 ±10 音分以內，測試咪同錄音期間都會實時顯示">
+      <div class="hm-tnr-note" id="hmTnrNote">—</div>
+      <div class="hm-tnr-meter">
+        <div class="hm-tnr-sweet"></div>
+        <div class="hm-tnr-center"></div>
+        <div class="hm-tnr-needle" id="hmTnrNeedle"></div>
+      </div>
+      <div class="hm-tnr-meta"><b id="hmTnrCents">撳「🎙 測試咪」或錄音即睇音準</b><div id="hmTnrHz" style="font-size:11px">YIN ±1 cent</div></div>
     </div>
     <div class="humstage"><canvas id="hmCanvas"></canvas><div class="hmbeat" id="hmBeat"></div><div class="hmchord" id="hmChord"></div><div class="hmnote" id="hmNote"></div><div class="hmbig" id="hmBig"></div></div>
     <div class="row">
@@ -423,9 +442,10 @@
       <div class="row"><b id="hmSummary"></b></div>
       <div class="row">
         <label title="唱歌難免有啲音唱高咗或者低咗少少：自動貼返最近嘅調內音"><input type="checkbox" id="hmSnap" checked> 走音自動貼返調內音</label>
+        <label title="覺得系統自動估錯調？喺呢度手動指定你唱緊嘅調號，即時重新貼音階重算！">調號 <select id="hmResKey"><option value="auto">自動偵測</option></select></label>
         <label>八度 <select id="hmOct"><option value="auto">自動（放喺中央 C 附近）</option><option value="-1">低一個八度</option><option value="0">唱嘅八度</option><option value="1">高一個八度</option></select></label>
         <label title="周圍有雜音（電視、講嘢聲、碰撞聲）嘅時候，會錄到好多好短、好細聲或者音高亂跳嘅「音」：篩走佢哋，唔會擺落五線譜">雜音過濾 <select id="hmClean"><option value="0">關</option><option value="1" selected>標準</option><option value="2">強（雜音多）</option></select></label>
-        <label title="唱歌開頭成日會衝高咗或者由下面滑上去，之後先拉正：剔咗就唔會將嗰下當成另一粒音，用拉正咗嗰段嘅音高"><input type="checkbox" id="hmScoop" checked> 起音衝高 / 滑音唔當新音</label>
+        <label title="v71 升級：自動略過頭 80–150ms 起音抖動並吸收最長 0.30 秒起音滑音，用校準穩定後嗰段核心頻率定音"><input type="checkbox" id="hmScoop" checked> 起音滑音校準（0.3秒穩態取音）</label>
         <button class="btn" id="hmPlay">▶ 試聽旋律</button><button class="btn" id="hmPlayRec">▶ 聽返錄音</button>
       </div>
       <div class="row"><span class="muted">你嘅錄音：</span><audio id="hmRecAudio" controls preload="auto" style="flex:1;min-width:220px;height:36px"></audio></div>

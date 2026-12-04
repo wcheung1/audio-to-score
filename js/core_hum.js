@@ -1,6 +1,6 @@
-/* Music Editor v69 哼歌轉旋律引擎（YIN 音高追蹤與校音） */
+/* Music Editor v71 哼歌轉旋律引擎（YIN 音高追蹤、穩態核心取音、0.30秒起音滑音吸收與成段八度修正） */
 /* ==HUM START== */
-/* 哼歌 / 唱歌 → 旋律：音高追蹤（YIN）、分音符、校音、貼音階、對齊拍子。純運算，唔掂 DOM，可以喺 Node 測試。 */
+/* 哼歌 / 唱歌 → 旋律：音高追蹤（YIN）、分音符、穩態核心定音、校音、貼音階、對齊拍子。純運算，唔掂 DOM，可以喺 Node 測試。 */
 const Hum = (() => {
   const HOP_S = 0.01, WIN_S = 0.04, FMIN = 60, FMAX = 1100;
   const median = a => { if(!a.length) return NaN; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
@@ -49,7 +49,7 @@ const Hum = (() => {
       if(onProgress && i%500===0) onProgress(i/n); }
     return finishTrack(out);
   }
-  /* 即時（錄音時）：一路餵樣本，一路出格 */
+  /* 即時（錄音／測試咪時）：一路餵樣本，一路出格 */
   function liveTracker(sr){
     const D=makeDecimator(sr); let Y=null, y=new Float32Array(0), base=0, next=0; const frames=[];
     return { frames,
@@ -64,11 +64,34 @@ const Hum = (() => {
   // 判斷有冇聲：週期性（ap 細）＋ 夠大聲（同背景噪音比）
   function finishTrack(fr){
     const rs=fr.map(f=>f.rms).sort((a,b)=>a-b); const noise=rs[Math.floor(rs.length*0.1)]||0, loud=rs[Math.floor(rs.length*0.95)]||0;
-    const thr=Math.max(noise*3, loud*0.06, 0.002);
+    const thr=Math.max(noise*3, loud*0.055, 0.0018);
     for(const f of fr) f.midi=(f.ap<0.4 && f.rms>thr && f.f0>FMIN && f.f0<FMAX)?toMidi(f.f0):NaN;
-    // 八度錯誤：同前後明顯差 12 度嘅單格修正
+    // 八度錯誤修正 1：單格跳八度
     for(let i=2;i<fr.length-2;i++){ const m=fr[i].midi; if(isNaN(m)) continue; const nb=[fr[i-2],fr[i-1],fr[i+1],fr[i+2]].map(f=>f.midi).filter(v=>!isNaN(v)); if(nb.length<3) continue;
-      const md=median(nb); if(Math.abs(m-md-12)<1.2) fr[i].midi=m-12; else if(Math.abs(m-md+12)<1.2) fr[i].midi=m+12; }
+      const md=median(nb); if(Math.abs(m-md-12)<1.4) fr[i].midi=m-12; else if(Math.abs(m-md+12)<1.4) fr[i].midi=m+12; }
+    // 八度錯誤修正 2（v71）：短連續段（≤ 0.40 秒）因閉嘴輕哼泛音整段跳高／低八度 → 貼回相鄰段音域
+    const allValid=fr.map(f=>f.midi).filter(v=>!isNaN(v));
+    const globalMed=allValid.length>=15 ? median(allValid) : NaN;
+    if(!isNaN(globalMed)){
+      let i=0;
+      while(i<fr.length){
+        if(isNaN(fr[i].midi)){ i++; continue; }
+        let j=i; while(j<fr.length && !isNaN(fr[j].midi)) j++;
+        if(j-i<=40){
+          const runMed=median(fr.slice(i,j).map(f=>f.midi));
+          const ctx=[];
+          for(let k=Math.max(0,i-45);k<i;k++) if(!isNaN(fr[k].midi)) ctx.push(fr[k].midi);
+          for(let k=j;k<Math.min(fr.length,j+45);k++) if(!isNaN(fr[k].midi)) ctx.push(fr[k].midi);
+          const refMed=ctx.length>=8 ? median(ctx) : globalMed;
+          if(Math.abs(runMed-refMed-12)<2.2 && Math.abs(runMed-globalMed)>8.5){
+            for(let k=i;k<j;k++) fr[k].midi-=12;
+          } else if(Math.abs(runMed-refMed+12)<2.2 && Math.abs(runMed-globalMed)>8.5){
+            for(let k=i;k<j;k++) fr[k].midi+=12;
+          }
+        }
+        i=j;
+      }
+    }
     // 5 格中位數平滑
     const sm=fr.map((f,i)=>{ if(isNaN(f.midi)) return NaN; const w=[]; for(let k=-2;k<=2;k++){ const g=fr[i+k]; if(g && !isNaN(g.midi)) w.push(g.midi); } return median(w); });
     fr.forEach((f,i)=>f.ms=sm[i]);
@@ -82,14 +105,47 @@ const Hum = (() => {
     return {frames:fr, thr, hop:HOP_S};
   }
 
-  // [a,b) 入面最長一段全部喺 0.8 半音範圍內嘅格（一樣長就揀後面嗰段 = 拉正咗嘅音）
-  function stableRun(fr, a, b){ let best={n:0,p:NaN}, i=a;
-    for(let j=a;j<b;j++){ while(i<j){ let mn=Infinity,mx=-Infinity; for(let q=i;q<=j;q++){ const m=fr[q].ms; if(m<mn) mn=m; if(m>mx) mx=m; } if(mx-mn<=0.8) break; i++; }
-      const n=j-i+1; if(n>=best.n){ best={n, a:i, b:j+1}; } }
-    if(best.n) best.p=median(fr.slice(best.a,best.b).map(f=>f.ms)); return best; }
+  // [a,b) 入面最長一段全部喺 tol 半音範圍內嘅穩態格（一樣長就揀後面嗰段 = 唱正拉穩咗嗰段）
+  function stableRun(fr, a, b, tol=0.5){
+    let best={n:0, a:a, b:a, p:NaN}, i=a;
+    for(let j=a;j<b;j++){
+      while(i<j){
+        let mn=Infinity, mx=-Infinity;
+        for(let q=i;q<=j;q++){ const m=fr[q].ms; if(m<mn) mn=m; if(m>mx) mx=m; }
+        if(mx-mn<=tol) break;
+        i++;
+      }
+      const n=j-i+1;
+      if(n>=best.n){ best={n, a:i, b:j+1, p:NaN}; }
+    }
+    if(best.n) best.p=median(fr.slice(best.a,best.b).map(f=>f.ms));
+    return best;
+  }
+
+  // v71 穩態核心取音：自動略過頭 80–150ms 起音抖動／滑音同尾段洩氣，專注用校準後最平穩嗰段核心頻率定音
+  function settledPitch(fr, a, b){
+    const L=b-a;
+    if(L<=5) return { p: median(fr.slice(a,b).map(f=>f.ms)), stableRatio: 0.7 };
+    const skipHead = L>=28 ? Math.min(15, Math.floor(L*0.28)) : L>=16 ? Math.min(10, Math.floor(L*0.25)) : Math.floor(L*0.18);
+    const skipTail = L>=20 ? Math.min(6, Math.floor(L*0.12)) : Math.floor(L*0.08);
+    const cA = Math.min(b-3, a+skipHead);
+    const cB = Math.max(cA+3, b-skipTail);
+    const tight = stableRun(fr, cA, cB, 0.50);
+    if(tight.n>=4 && !isNaN(tight.p)) return { p: tight.p, stableRatio: Math.min(1, tight.n / Math.max(1, cB-cA)) };
+    const medRun = stableRun(fr, cA, cB, 0.80);
+    if(medRun.n>=4 && !isNaN(medRun.p)) return { p: medRun.p, stableRatio: Math.min(1, medRun.n / Math.max(1, cB-cA)) };
+    const fullRun = stableRun(fr, a, b, 0.80);
+    if(fullRun.n>=4 && !isNaN(fullRun.p)) return { p: fullRun.p, stableRatio: Math.min(1, fullRun.n / L) };
+    // 後備：取後半段中位數（拉正後音高）
+    const backHalf = fr.slice(a + Math.floor(L*0.35), Math.max(a + Math.floor(L*0.35) + 1, b - skipTail)).map(f=>f.ms);
+    return { p: median(backHalf.length ? backHalf : fr.slice(a,b).map(f=>f.ms)), stableRatio: fullRun.n / L };
+  }
+
   /* ---------- 分音符 ---------- */
-  // 規則：一段連續有聲 = 一句；句入面音高持續偏離超過 0.6 半音（≥ 4 格）就斷開；
-  //       同一音高但音量突然低落再返上嚟（「嗯–嗯」）都斷開；短過 70ms 嘅碎片併入隔籬或者刪走。
+  // v71 升級：
+  // 1. 切音確認放寬至 ≥5 格 (50ms) 且新音需穩定喺 0.95 半音內，減少滑音被碎切；
+  // 2. 起音滑音吸收上限放寬至 0.30 秒（覆蓋人聲頭 1/4 秒自然拉正），短音合併門檻放寬照顧快歌八分音符；
+  // 3. 加入單音級八度合理性修正，攔截單粒音誤跳高／低八度。
   function segment(tr, opts={}){
     const fr=tr.frames, hop=tr.hop, MINF=opts.minFrames||7; const notes=[];
     // 填補短嘅無聲位（子音、雜音），前後音高接近先填
@@ -97,9 +153,7 @@ const Hum = (() => {
     for(let i=0;i<fr.length;i++){ if(v[i]) continue; let j=i; while(j<fr.length && !v[j]) j++;
       if(i>0 && j<fr.length && j-i<=3 && Math.abs(fr[i-1].ms-fr[j].ms)<1) for(let k=i;k<j;k++){ v[k]=true; fr[k].ms=(fr[i-1].ms+fr[j].ms)/2; fr[k].filled=true; }
       i=j; }
-    // 音量包絡（平滑）
-    // 只計「有音高」嘅能量（rms × 週期性），節拍器漏音、敲擊聲唔會令佢跳
-    // 雜音格（冇音高但大聲，例如節拍器「嘀」、拍枱）唔當音量谷：用前後補返；真正嘅換氣 / 重新起音係音量跌落去
+    // 音量包絡（平滑）：只計有音高嘅能量，過濾節拍器漏音
     const e0=fr.map((f,i)=>{ if(f.island) return NaN;
       if(f.filled || f.ap>0.5){ const nb=[]; for(let k=-6;k<=6;k++){ const g=fr[i+k]; if(g && k && !g.filled && g.ap<=0.5) nb.push(g.rms); } if(nb.length && f.rms>0.7*median(nb)) return NaN; }
       return f.rms*Math.max(0,1-f.ap); });
@@ -109,14 +163,12 @@ const Hum = (() => {
     while(i<fr.length){
       if(!v[i]){ i++; continue; }
       let j=i; while(j<fr.length && v[j]) j++;          // [i, j) 一句
-      // 喺呢句入面搵斷點
       const cuts=[i], re=new Set(); let refStart=i, dev=0;
       for(let k=i+1;k<j;k++){
         const ref=median(fr.slice(Math.max(refStart, k-10), k).map(f=>f.ms));
-        if(Math.abs(fr[k].ms-ref)>0.6){ dev++; if(dev>=4){
-            // 再確認新位置自己穩定：由第一格偏離開始搵，滑緊過去嗰幾格（例如 64.7、66.3）唔計，搵到連續 ≥ 4 格穩定就喺嗰度斷
-            let st=k-dev+1; while(st<=k-3){ const seg=fr.slice(st,k+1).map(f=>f.ms); if(Math.max(...seg)-Math.min(...seg)<1.2) break; st++; }
-            if(st<=k-3){ cuts.push(st); refStart=st; dev=0; } } }
+        if(Math.abs(fr[k].ms-ref)>0.65){ dev++; if(dev>=5){
+            let st=k-dev+1; while(st<=k-4){ const seg=fr.slice(st,k+1).map(f=>f.ms); if(Math.max(...seg)-Math.min(...seg)<0.95) break; st++; }
+            if(st<=k-4){ cuts.push(st); refStart=st; dev=0; } } }
         else dev=0;
         // 同音重複：音量谷
         const back=Math.max(i,k-12); let pk=0; for(let q=back;q<k;q++) pk=Math.max(pk,env[q]);
@@ -125,11 +177,10 @@ const Hum = (() => {
       }
       cuts.push(j);
       for(let c=0;c<cuts.length-1;c++){ const a=cuts[c], b=cuts[c+1]; if(b-a<1) continue;
-        const L=b-a, core=fr.slice(a+Math.floor(L*0.2), b-Math.floor(L*0.15)).map(f=>f.ms);
-        // 音高 = 最長嗰段「穩定」部份（±0.4 半音內）嘅中位數：起音衝高 / 滑上去嗰下唔計，拉正咗嗰段先算
-        const st=stableRun(fr, a, b); const p=st.n>=5 ? st.p : median(core.length>=3?core:fr.slice(a,b).map(f=>f.ms));
+        const L=b-a;
+        const sp=settledPitch(fr, a, b);
         let lv=0; for(let q=a;q<b;q++) lv=Math.max(lv,env[q]);
-        notes.push({p, start:fr[a].t-hop/2, end:fr[b-1].t+hop/2, frames:L, level:lv, reattack:re.has(a), stable:st.n/L}); }
+        notes.push({p:sp.p, start:fr[a].t-hop/2, end:fr[b-1].t+hop/2, frames:L, level:lv, reattack:re.has(a), stable:sp.stableRatio}); }
       i=j;
     }
     // 碎片處理
@@ -137,29 +188,46 @@ const Hum = (() => {
     for(const n of notes){
       if(n.frames>=MINF){ out.push(n); continue; }
       const prev=out[out.length-1];
-      if(prev && n.start-prev.end<0.03 && Math.abs(n.p-prev.p)<1.5){ prev.end=n.end; prev.frames+=n.frames; }
-      // 太短又併唔到：刪（多數係滑音或者雜音）
+      if(prev && n.start-prev.end<0.035 && Math.abs(n.p-prev.p)<1.8){ prev.end=n.end; prev.frames+=n.frames; }
     }
-    // 起音滑音 / 衝過龍：一粒好短嘅「音」緊貼住一粒長音（中間冇斷、冇重新起音、相差 3 個半音內）
-    //   → 其實係唱嗰粒長音時開頭衝上去 / 滑上去，再拉返正；併入長音，用長音嘅音高，起點用短音嘅起點。
-    //   收尾跌落嚟（句尾 droop）都一樣併返入前面嗰粒。
+    // v71 起音滑音 / 衝過龍吸收（放寬至 0.30 秒，照顧頭 1/4 秒自然校準同快歌短音）
     if(opts.scoop!==false) for(let k=0;k<out.length-1;k++){ const A=out[k], Bn=out[k+1], dA=A.end-A.start, dB=Bn.end-Bn.start;
-      if(Bn.start-A.end<0.035 && !Bn.reattack && Math.abs(A.p-Bn.p)<=3.2 && dA<=0.22 && dB>=Math.max(0.2, 2.2*dA)){
+      const closeEnough = Bn.start-A.end<0.045 && !Bn.reattack && Math.abs(A.p-Bn.p)<=3.6;
+      const scoopLead = dA<=0.30 && dB>=Math.max(0.16, 1.35*dA);
+      const unstableGlide = dA<=0.20 && (A.stable||0)<0.68 && dB>=dA*0.95;
+      if(closeEnough && (scoopLead || unstableGlide)){
         Bn.start=A.start; Bn.frames+=A.frames; Bn.reattack=A.reattack; Bn.level=Math.max(A.level,Bn.level); out.splice(k,1); k=Math.max(-1,k-2); } }
+    // 收尾洩氣跌落（句尾 droop）吸收
     if(opts.scoop!==false) for(let k=1;k<out.length;k++){ const A=out[k-1], Bn=out[k], nx=out[k+1], dA=A.end-A.start, dB=Bn.end-Bn.start;
-      if(Bn.start-A.end<0.035 && !Bn.reattack && Math.abs(A.p-Bn.p)<=3.2 && dB<=0.16 && dA>=Math.max(0.25, 2.5*dB) && (!nx || nx.start-Bn.end>0.08) && Bn.p<A.p){
+      if(Bn.start-A.end<0.04 && !Bn.reattack && Math.abs(A.p-Bn.p)<=3.5 && dB<=0.18 && dA>=Math.max(0.22, 1.8*dB) && (!nx || nx.start-Bn.end>0.07) && Bn.p<A.p){
         A.end=Bn.end; A.frames+=Bn.frames; out.splice(k,1); k--; } }
-    // 同一音高、中間冇空隙又冇音量谷 → 合併（分段時偶然斷開）
+    // 同一音高、中間冇空隙又冇音量谷 → 合併
     const merged=[];
     for(const n of out){ const prev=merged[merged.length-1];
-      if(prev && n.start-prev.end<0.015 && Math.abs(n.p-prev.p)<0.35 && !n.reattack){ prev.end=n.end; prev.frames+=n.frames; prev.p=(prev.p*prev.frames+n.p*n.frames)/(prev.frames+n.frames); }
-      else merged.push(n); }
+      if(prev && n.start-prev.end<0.02 && Math.abs(n.p-prev.p)<0.42 && !n.reattack){
+        // 優先採用較長／較穩嗰段嘅音高（避免起頭拉偏後面）
+        const pKeep = n.frames >= prev.frames*0.7 ? n.p : prev.p;
+        prev.end=n.end; prev.frames+=n.frames; prev.p=pKeep;
+      } else merged.push(n); }
+    // v71 音符級八度合理性修正：單粒音孤立跳高／低一個八度而前後兩粒相近 → 拉返合理八度
+    if(opts.fixOctave!==false && merged.length>=3){
+      for(let k=0;k<merged.length;k++){
+        const nb=[];
+        if(k>0) nb.push(merged[k-1].p);
+        if(k+1<merged.length) nb.push(merged[k+1].p);
+        if(nb.length===2 && Math.abs(nb[0]-nb[1])<=6){
+          const ref=(nb[0]+nb[1])/2;
+          if(Math.abs((merged[k].p-12)-ref)<=4.2 && Math.abs(merged[k].p-ref)>=9.5) merged[k].p-=12;
+          else if(Math.abs((merged[k].p+12)-ref)<=4.2 && Math.abs(merged[k].p-ref)>=9.5) merged[k].p+=12;
+        }
+      }
+    }
     return merged;
   }
 
   /* ---------- 校音、調性、貼音階、八度、拍子 ---------- */
   const SCALES={major:[0,2,4,5,7,9,11], minor:[0,2,3,5,7,8,10,11]};
-  // opts: {snap:true, octave:'auto'|整數, bpm, t0, grid(四分音符單位，0.5 = 八分), detectKey(fn)}
+  // opts: {snap:true, octave:'auto'|整數, bpm, t0, grid(四分音符單位，0.5 = 八分), detectKey(fn), key(手動指定調)}
   function finalize(raw, opts={}){
     if(!raw.length) return {notes:[], tuning:0, key:null, octave:0};
     // 整體走音：每粒音同最近半音嘅偏差，用圓形平均（避免 ±50 音分打交）
@@ -167,11 +235,13 @@ const Hum = (() => {
     const tuning=Math.atan2(sy,sx)/(2*Math.PI);           // 半音（例如 -0.3 = 低咗 30 音分）
     const ps=raw.map(n=>n.p-tuning);
     let pitches=ps.map(Math.round);
-    let key=null;
-    if(opts.detectKey){ key=opts.detectKey(raw.map((n,i)=>({pitch:pitches[i], start:n.start, end:n.end, velocity:80})));
-      if(opts.snap!==false){ const tonic=key.tonic, sc=new Set(SCALES[key.mode].map(x=>(x+tonic)%12));
-        pitches=ps.map((p,i)=>{ let best=null; for(let q=Math.floor(p)-1;q<=Math.ceil(p)+1;q++) if(sc.has(((q%12)+12)%12) && (best==null || Math.abs(q-p)<Math.abs(best-p))) best=q;
-          return best!=null && Math.abs(best-p)<=0.75 ? best : Math.round(p); }); } }
+    let key=opts.key || null;
+    if(!key && opts.detectKey){ key=opts.detectKey(raw.map((n,i)=>({pitch:pitches[i], start:n.start, end:n.end, velocity:80}))); }
+    if(key && opts.snap!==false){
+      const tonic=key.tonic, sc=new Set(SCALES[key.mode||'major'].map(x=>(x+tonic)%12));
+      pitches=ps.map((p)=>{ let best=null; for(let q=Math.floor(p)-1;q<=Math.ceil(p)+1;q++) if(sc.has(((q%12)+12)%12) && (best==null || Math.abs(q-p)<Math.abs(best-p))) best=q;
+        return best!=null && Math.abs(best-p)<=0.68 ? best : Math.round(p); });
+    }
     // 八度：自動放喺 E4–D5 附近（男聲通常低一個八度）
     let oct=0; if(opts.octave==='auto' || opts.octave==null){ const md=median(pitches); oct=12*Math.round((68-md)/12); } else oct=12*opts.octave;
     const lv=raw.map(n=>n.level), lmax=Math.max(...lv)||1;
@@ -206,13 +276,13 @@ const Hum = (() => {
   /* ---------- 篩走雜音：太短、太細聲、音高唔穩、同前後離得好遠嘅「孤島」短音 ---------- */
   // strength：0 = 關、1 = 標準、2 = 強
   function clean(segs, strength){ if(!strength || !segs.length) return {notes:segs, removed:0};
-    const P=strength>=2?{minDur:0.13, lvl:0.3, iso:0.32, jump:5, stab:0.5}:{minDur:0.08, lvl:0.18, iso:0.22, jump:7, stab:0.4};
+    const P=strength>=2?{minDur:0.13, lvl:0.3, iso:0.32, jump:5, stab:0.5}:{minDur:0.08, lvl:0.18, iso:0.22, jump:7, stab:0.38};
     const lv=median(segs.map(n=>n.level))||0;
     let out=segs.filter(n=>{ const d=n.end-n.start; if(d<P.minDur) return false; if(lv && n.level<P.lvl*lv && d<0.4) return false; if(n.stable!=null && n.stable<P.stab && d<0.25) return false; return true; });
     const mid=x=>(x.start+x.end)/2;
     out=out.filter((n,i,arr)=>{ const d=n.end-n.start; if(d>=P.iso) return true; const far=x=>!x || Math.abs(x.p-n.p)>=P.jump || Math.abs(mid(x)-mid(n))>1.2; return !(far(arr[i-1]) && far(arr[i+1])); });
     return {notes:out, removed:segs.length-out.length}; }
-  return {track, liveTracker, segment, clean, finalize, toGrid, encodeWav, toMidi, median};
+  return {track, liveTracker, segment, clean, finalize, toGrid, encodeWav, toMidi, median, settledPitch};
 })();
 if(typeof module!=='undefined') module.exports.Hum=Hum;
 /* ==HUM END== */

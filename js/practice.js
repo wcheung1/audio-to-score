@@ -15,6 +15,7 @@ window.Practice = (() => {
     running: false,       // 正在跟練中
     mode: 'wait',         // 'wait' | 'tempo'
     waitFlow: 'smart',    // 'smart'（智能容錯跟進） | 'flow'（順流不停頓） | 'strict'（嚴格死等）
+    strictGrace: (()=>{ try{ return localStorage.getItem('os.prStrictGrace')==='1'; }catch(e){ return false; } })(), // v70：預設寬鬆裝飾音（彈裝飾音變綠唔計錯，跳過直彈正音亦過關）；剔選則為考級嚴格模式
     hand: 'both',         // 'both' | 'rh' | 'lh'
     speed: 1.0,
     countIn: true,
@@ -46,6 +47,8 @@ window.Practice = (() => {
     allAccomp: [],        // 伴奏手嘅全部音（Wait mode 喺每步間觸發用）
     stepIdx: 0,           // Wait mode 目前步數
     hitInStep: new Set(), // Wait mode 目前步已彈啱嘅 pitch
+    hitGraceInStep: new Set(), // v70：目前步已命中嘅裝飾音 pitch
+    lastGraceHitAt: 0,    // v70：防裝飾音尾音或重複觸發誤判
     stepHadErr: false,    // Wait mode 目前步曾彈錯過
     stepWrongCount: 0,    // 目前步連續彈錯次數
     lookaheadTrail: [],   // 最近彈奏音高軌跡（供智能容錯自動追譜）
@@ -156,6 +159,7 @@ window.Practice = (() => {
               <option value="strict">🔒 嚴格原位等待（絕唔跳）</option>
             </select>
           </label>
+          <label id="prStrictGraceWrap" title="v70 裝飾音判定：預設唔勾（寬鬆模式）＝彈中裝飾音即變綠唔計錯，跳過直接彈正音一樣過關；勾選（考級嚴格模式）＝必須先彈前面粒裝飾音再落正音先過關"><input type="checkbox" id="prStrictGrace"> ✨ 嚴格裝飾音</label>
           <button type="button" class="pr-btn" id="prPrevStep" title="退回上一粒音重練（快捷鍵 ←）">◀ 上一音</button>
           <button type="button" class="pr-btn" id="prSkipStep" title="跳過目前呢粒音（標記漏彈並前進，快捷鍵 →）">⏭ 跳過</button>
           <label id="prGuideWrap" title="跟拍時細聲保留原譜引導音（唔開就靜音你練緊嗰隻手）"><input type="checkbox" id="prGuide"> 提示音</label>
@@ -295,6 +299,16 @@ window.Practice = (() => {
           : '🔒 嚴格原位等待已啟用：紅線必定停喺原位等你彈啱（或按 → 跳過），最啱慢慢重彈糾錯';
       setFeedback(tip, 'info');
     };
+    if ($p('prStrictGrace')) {
+      $p('prStrictGrace').checked = !!st.strictGrace;
+      $p('prStrictGrace').onchange = e => {
+        st.strictGrace = !!e.target.checked;
+        try { localStorage.setItem('os.prStrictGrace', st.strictGrace ? '1' : '0'); } catch (_) {}
+        setFeedback(st.strictGrace
+          ? '✨ 嚴格裝飾音（考級模式）已啟用：遇到裝飾音必須先彈裝飾音再緊接落正音'
+          : '✨ 寬鬆裝飾音（預設）已啟用：彈裝飾音即時變綠唔計錯，跳過直接彈正音亦照樣過關', 'info');
+      };
+    }
     $p('prPrevStep').onclick = () => stepPrevWait();
     $p('prSkipStep').onclick = () => skipCurrentWaitStep(true);
     $p('prHand').onchange = e => {
@@ -517,6 +531,7 @@ window.Practice = (() => {
     if ($p('prMetroWrap')) $p('prMetroWrap').hidden = !isTempo;
     if ($p('prGuideWrap')) $p('prGuideWrap').hidden = !isTempo;
     if ($p('prWaitFlowWrap')) $p('prWaitFlowWrap').hidden = isTempo;
+    if ($p('prStrictGraceWrap')) $p('prStrictGraceWrap').hidden = isTempo;
     if ($p('prPrevStep')) $p('prPrevStep').hidden = isTempo;
     if ($p('prSkipStep')) $p('prSkipStep').hidden = isTempo;
   }
@@ -1060,14 +1075,16 @@ window.Practice = (() => {
       const q = n.s / 4, e = n.e / 4;
       if (q < qMin || q >= qMax) continue;
       const bar = Math.floor(q / B + EPS);
-      const item = { id: n.id, pitch: n.pitch, hand: 'RH', q, e, bar, vel: n.vel || 75, finger: n.finger || null, stacc: !!n.stacc, orn: n.orn || null };
+      const gList = Array.isArray(n.grace) ? n.grace.filter(g => g && g.pitch != null).map(g => ({ pitch: g.pitch, slash: g.slash !== false })) : [];
+      const item = { id: n.id, pitch: n.pitch, hand: 'RH', q, e, bar, vel: n.vel || 75, finger: n.finger || null, stacc: !!n.stacc, orn: n.orn || null, grace: gList };
       if (wantRH) targetRaw.push(item); else accompRaw.push(item);
     }
     for (const n of lh) {
       const q = n.s / 4, e = n.e / 4;
       if (q < qMin || q >= qMax) continue;
       const bar = Math.floor(q / B + EPS);
-      const item = { id: n.id, pitch: n.pitch, hand: 'LH', q, e, bar, vel: n.vel || 65, finger: n.finger || null, stacc: !!n.stacc, orn: n.orn || null };
+      const gList = Array.isArray(n.grace) ? n.grace.filter(g => g && g.pitch != null).map(g => ({ pitch: g.pitch, slash: g.slash !== false })) : [];
+      const item = { id: n.id, pitch: n.pitch, hand: 'LH', q, e, bar, vel: n.vel || 65, finger: n.finger || null, stacc: !!n.stacc, orn: n.orn || null, grace: gList };
       if (wantLH) targetRaw.push(item); else accompRaw.push(item);
     }
 
@@ -1089,6 +1106,15 @@ window.Practice = (() => {
     const steps = [...byQ.values()].sort((a, b) => a.q - b.q);
     for (const sp of steps) {
       sp.accomp = accompRaw.filter(a => Math.abs(a.q - sp.q) < 0.02);
+      const gp = [];
+      for (const t of sp.targets) {
+        if (t.grace && t.grace.length) {
+          for (const g of t.grace) {
+            if (!gp.includes(g.pitch)) gp.push(g.pitch);
+          }
+        }
+      }
+      sp.gracePitches = gp;
     }
     st.steps = steps;
 
@@ -1099,6 +1125,7 @@ window.Practice = (() => {
       st.stepIdx = 0;
     }
     st.hitInStep.clear();
+    st.hitGraceInStep.clear();
     st.stepHadErr = false;
 
     if (!st.steps.length) {
@@ -1218,8 +1245,15 @@ window.Practice = (() => {
     }
     const need = cur.targets.map(t => {
       const done = st.hitInStep.has(t.pitch);
+      const gPrefix = (t.grace && t.grace.length)
+        ? t.grace.map(g => {
+            const gHit = st.hitGraceInStep.has(g.pitch);
+            const gTxt = `✨${noteName(g.pitch)}→`;
+            return gHit ? `<span style="color:#6ee7b7;text-decoration:line-through">${esc(gTxt)}</span>` : `<span style="color:#fbbf24">${esc(gTxt)}</span>`;
+          }).join('')
+        : '';
       const tag = (t.hand === 'RH' ? '右' : '左') + ' ' + noteName(t.pitch) + (t.finger ? `(${t.finger})` : '');
-      return done ? `<span style="color:#6ee7b7;text-decoration:line-through">${esc(tag)}</span>` : `<span>${esc(tag)}</span>`;
+      return gPrefix + (done ? `<span style="color:#6ee7b7;text-decoration:line-through">${esc(tag)}</span>` : `<span>${esc(tag)}</span>`);
     }).join(' ＋ ');
     setTargetPrompt(`第 ${cur.bar + 1} 小節（${st.stepIdx + 1}/${st.steps.length}）等待：${need}`);
   }
@@ -1396,6 +1430,7 @@ window.Practice = (() => {
     clearAccompTimers();
     st.stepIdx = idx;
     st.hitInStep.clear();
+    st.hitGraceInStep.clear();
     st.stepHadErr = false;
     st.stepWrongCount = 0;
     st.lookaheadTrail = [];
@@ -1649,7 +1684,10 @@ window.Practice = (() => {
     if (!st.running) {
       if (st.mode === 'wait' && st.steps.length) {
         const firstStep = st.steps[st.stepIdx] || st.steps[0];
-        const hitsStart = firstStep && firstStep.targets.some(t => pitchMatches(pitch, t.pitch));
+        const hitsStart = firstStep && (
+          firstStep.targets.some(t => pitchMatches(pitch, t.pitch)) ||
+          (firstStep.gracePitches || []).some(gp => pitchMatches(pitch, gp))
+        );
         // v68：只要準確彈中起音目標，即使極輕柔 pp 落鍵亦正常啟動；僅攔截極輕（<0.04）雜訊或非目標鍵誤揩
         const tooFaint = (source === 'midi' && velocity < 0.04);
         if (!hitsStart || tooFaint) {
@@ -1990,8 +2028,37 @@ window.Practice = (() => {
     const cur = st.steps[st.stepIdx];
     if (!cur) return;
 
+    // v70 裝飾音前導合法音判定：彈中附屬於目前步驟嘅裝飾音即時變綠並穩停等正音，絕唔當錯音！
+    const graceList = cur.gracePitches || [];
+    const matchedGrace = graceList.find(gp => !st.hitGraceInStep.has(gp) && pitchMatches(pitch, gp));
+    if (matchedGrace != null) {
+      st.hitGraceInStep.add(matchedGrace);
+      st.lastGraceHitAt = now;
+      st.lookaheadTrail = [];
+      markKeyVisual(matchedGrace, '#34d399', 420);
+      if (pitch !== matchedGrace) markKeyVisual(pitch, '#34d399', 420);
+      const wantMain = cur.targets.filter(t => !st.hitInStep.has(t.pitch)).map(t => noteName(t.pitch)).join(' + ');
+      setFeedback(`✨ 裝飾音命中（${noteName(matchedGrace)}）→ 緊接落正音 ${wantMain}！`, 'ok');
+      updateWaitPrompt();
+      return;
+    }
+    if (graceList.some(gp => st.hitGraceInStep.has(gp) && pitchMatches(pitch, gp)) && (now - st.lastGraceHitAt < 260)) {
+      markKeyVisual(pitch, '#34d399', 260);
+      return;
+    }
+
     const matchedTarget = cur.targets.find(t => !st.hitInStep.has(t.pitch) && pitchMatches(pitch, t.pitch));
     if (matchedTarget) {
+      // 考級嚴格模式：必須先彈啱附屬裝飾音再落正音
+      if (st.strictGrace && matchedTarget.grace && matchedTarget.grace.length) {
+        const missingGr = matchedTarget.grace.filter(g => !st.hitGraceInStep.has(g.pitch));
+        if (missingGr.length) {
+          markKeyVisual(pitch, '#f59e0b', 500);
+          const gNames = missingGr.map(g => noteName(g.pitch)).join('、');
+          setFeedback(`✨ 嚴格裝飾音模式：呢粒音前面有裝飾音 ${gNames}，請先快速輕彈 ${gNames} 再落正音 ${noteName(matchedTarget.pitch)}！`, 'timing');
+          return;
+        }
+      }
       st.lookaheadTrail = [];
       st.stepWrongCount = 0;
       st.hitInStep.add(matchedTarget.pitch);
@@ -2133,6 +2200,19 @@ window.Practice = (() => {
       return;
     }
 
+    // v70 跟拍模式裝飾音判定：若剛才彈中緊接正音前面嘅合法裝飾音，即時變綠通過，絕唔當多彈／錯音！
+    const graceHitNote = st.tempoNotes.find(tn => {
+      if (!tn.grace || !tn.grace.length) return false;
+      const dq = qNow - effQ(tn.q);
+      if (dq < -Math.max(0.85, winQ * 1.4) || dq > 0.25) return false;
+      return tn.grace.some(g => pitchMatches(pitch, g.pitch));
+    });
+    if (graceHitNote) {
+      markKeyVisual(pitch, '#34d399', 360);
+      setFeedback(`✨ 裝飾音命中（${noteName(pitch)} → ${noteName(graceHitNote.pitch)}）！`, 'ok');
+      return;
+    }
+
     const curBar = Math.max(0, Math.min((S.arr.totalBars || 1) - 1, Math.floor(qNow / (S.arr.B || 4))));
     st.stats.wrong++;
     st.passWrong++;
@@ -2211,6 +2291,9 @@ window.Practice = (() => {
     const map = new Map();
 
     if (st.mode === 'wait' && st.steps[st.stepIdx]) {
+      for (const gp of (st.steps[st.stepIdx].gracePitches || [])) {
+        map.set(gp, st.hitGraceInStep.has(gp) ? '#34d399' : '#fbbf24');
+      }
       for (const t of st.steps[st.stepIdx].targets) {
         if (st.hitInStep.has(t.pitch)) {
           map.set(t.pitch, '#10b981');

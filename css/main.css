@@ -495,3 +495,24 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
   #paper svg .hl,#paper svg .hl path{fill:#000 !important;stroke:#000}
   #paper svg .abc-cursor{display:none}
 }
+
+/* v71 哼歌引擎升級：Tuner T1 式即時音分準星 ＋ 收音排查盒 ＋ 首頁直達按鈕 */
+.empty-hum-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 6px}
+.hm-tuner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#0f141a;border:1px solid #26303d;border-radius:10px;padding:7px 12px;margin:6px 0 8px;color:#e8ebef}
+.hm-tnr-note{font-size:22px;font-weight:800;min-width:52px;text-align:center;color:#7ff0cf;font-variant-numeric:tabular-nums}
+.hm-tnr-note.ok{color:#34d399}
+.hm-tnr-note.near{color:#facc15}
+.hm-tnr-note.off{color:#fb923c}
+.hm-tnr-meter{position:relative;flex:1;min-width:160px;height:18px;background:#1c232d;border-radius:999px;overflow:hidden;border:1px solid #2d3748}
+.hm-tnr-sweet{position:absolute;left:40%;width:20%;top:0;bottom:0;background:rgba(52,211,153,.22);border-left:1px solid rgba(52,211,153,.45);border-right:1px solid rgba(52,211,153,.45)}
+.hm-tnr-center{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.35);transform:translateX(-50%)}
+.hm-tnr-needle{position:absolute;top:2px;bottom:2px;width:8px;border-radius:4px;background:#64748b;left:50%;transform:translateX(-50%);transition:left .06s linear,background .1s}
+.hm-tnr-needle.ok{background:#34d399;box-shadow:0 0 8px #34d399}
+.hm-tnr-needle.near{background:#facc15;box-shadow:0 0 6px #facc15}
+.hm-tnr-needle.off{background:#f87171;box-shadow:0 0 6px #f87171}
+.hm-tnr-meta{font-size:12px;color:#94a3b8;min-width:130px;text-align:right;font-variant-numeric:tabular-nums}
+.hm-tnr-meta b{color:#e2e8f0}
+.hm-mic-help{background:#fff8eb;border:1px solid #f5d08a;border-radius:10px;padding:10px 12px;margin:6px 0 8px;font-size:12.5px;color:#4a370a;line-height:1.55}
+.hm-mic-help b{color:#7c2d12}
+.hm-mic-help ol{margin:4px 0 2px;padding-left:18px}
+.hm-mic-help li{margin:2px 0}

@@ -53,14 +53,20 @@ window.DemoMixer = (() => {
     latencyMs: -60,     // 預設 -60ms 補償常見麥克風與耳筒緩衝延遲
     enabled: true,
     recording: false,
+    phase: 'idle',      // v70 明確狀態機：'idle' | 'arming' | 'countin' | 'recording' | 'stopping'
     countInTimers: [],
     countInSynth: null,
     recPrevSpeed: null,
+    recCtx: null,       // 獨立專用 Web AudioContext（避開 Tone.js 內部 suspend／wrapper 衝突）
     recStream: null,
     recSource: null,
     recProc: null,
+    recSink: null,      // 保留參考防瀏覽器 GC 回收靜音節點導致停錄
     recChunks: [],
     recSampleRate: 44100,
+    recStartedAt: 0,
+    recTimerId: null,
+    recHealthTimer: null,
     recStartSongSec: 0,
     recPunchEndSec: null,
     recAutoStopTimer: null,
@@ -376,28 +382,104 @@ window.DemoMixer = (() => {
     vocal.countInTimers = [];
     if (vocal.countInSynth) { try { vocal.countInSynth.dispose(); } catch (e) {} vocal.countInSynth = null; }
     if (vocal.recAutoStopTimer) { clearTimeout(vocal.recAutoStopTimer); vocal.recAutoStopTimer = null; }
+    if (vocal.recTimerId) { clearInterval(vocal.recTimerId); vocal.recTimerId = null; }
+    if (vocal.recHealthTimer) { clearTimeout(vocal.recHealthTimer); vocal.recHealthTimer = null; }
+  }
+
+  function cleanupRecAudioGraph() {
+    try { if (vocal.recProc) { vocal.recProc.onaudioprocess = null; vocal.recProc.disconnect(); } } catch (e) {}
+    try { if (vocal.recSource) vocal.recSource.disconnect(); } catch (e) {}
+    try { if (vocal.recSink) vocal.recSink.disconnect(); } catch (e) {}
+    try { if (vocal.recStream) vocal.recStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (vocal.recCtx && vocal.recCtx.state !== 'closed') vocal.recCtx.close().catch(() => {}); } catch (e) {}
+    vocal.recProc = null;
+    vocal.recSource = null;
+    vocal.recSink = null;
+    vocal.recStream = null;
+    vocal.recCtx = null;
+    try { if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('playback'); } catch (e) {}
+  }
+
+  function restoreRecButtonUI() {
+    if ($d('dmVocalPeak')) $d('dmVocalPeak').style.width = '0%';
+    if ($d('dmRecBtn')) {
+      $d('dmRecBtn').disabled = false;
+      $d('dmRecBtn').classList.remove('live');
+      $d('dmRecBtn').textContent = '● 開始錄清唱';
+    }
+    if ($d('dmStopBtn')) $d('dmStopBtn').disabled = true;
+    if (vocal.recPrevSpeed != null && S) {
+      S.speed = vocal.recPrevSpeed;
+      vocal.recPrevSpeed = null;
+      if ($d('spd')) $d('spd').textContent = S.speed + 'x';
+      try { if (S.arr) Tone.Transport.bpm.value = S.arr.bpm * S.speed; } catch (e) {}
+    }
   }
 
   async function startVocalRecord() {
     if (!S || !S.arr) { alert('請先匯入或建立一份樂譜，再跟住伴奏錄清唱 Demo。'); return; }
-    if (vocal.recording) { stopVocalRecord(); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert('此瀏覽器唔支援麥克風錄音（請用電腦 Chrome / Edge 或允許麥克風權限）。');
+    // v70 啟動保護鎖：arming 期間防止連撳兩下誤停；countin 期間按掣安全取消而唔誤報「錄音太短」
+    if (vocal.phase === 'arming' || vocal.phase === 'stopping') return;
+    if (vocal.phase === 'countin' || vocal.phase === 'recording') {
+      stopVocalRecord();
       return;
     }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const hint = location.protocol === 'file:'
+        ? '你目前係直接雙擊 index.html（file://）開網頁，瀏覽器安全限制禁止開咪！請雙擊 1_Open_Web.bat 透過本機伺服器打開。'
+        : '此瀏覽器唔支援麥克風錄音（請用電腦 Chrome / Edge 或透過 https:// 網址開啟）。';
+      setStat('⚠ ' + hint);
+      alert(hint);
+      return;
+    }
+
+    vocal.phase = 'arming';
+    vocal.recording = true;
+    if ($d('dmRecBtn')) {
+      $d('dmRecBtn').disabled = true;
+      $d('dmRecBtn').textContent = '⏳ 開啟咪高峰中…';
+    }
+    setStat('⏳ 正在開啟咪高峰與初始化音頻引擎（如瀏覽器彈出權限視窗，請撳「允許」）…');
+
     stopAll();
     syncStopVocal();
-    AudioUnlock.kick();
+    try { if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('play-and-record'); } catch (e) {}
+    await AudioUnlock.start();
     await ensureSampler();
 
-    let stream;
+    let stream = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
       });
     } catch (e) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-      catch (err) { alert('未能開啟麥克風：' + (err.message || err)); return; }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        vocal.phase = 'idle';
+        vocal.recording = false;
+        cleanupRecAudioGraph();
+        restoreRecButtonUI();
+        const nm = (err && err.name) || '';
+        const msg = nm === 'NotAllowedError' || nm === 'PermissionDeniedError'
+          ? '咪高峰權限被拒絕：請喺瀏覽器網址列左邊撳鎖頭／咪圖示揀「允許麥克風」，再試一次。'
+          : nm === 'NotFoundError' || nm === 'DevicesNotFoundError'
+            ? '電腦搵唔到可用嘅咪高峰裝置：請確認耳筒咪或 USB 咪已經插好並喺 Windows 音效設定啟用。'
+            : nm === 'NotReadableError' || nm === 'TrackStartError'
+              ? '咪高峰正被其他程式（例如 Zoom / Teams / 系統錄音機）佔用緊，請先關閉該程式再試。'
+              : ('未能開啟麥克風：' + (err && err.message ? err.message : String(err)));
+        setStat('❌ ' + msg);
+        alert(msg);
+        return;
+      }
+    }
+
+    if (vocal.phase !== 'arming' || !openFlag) {
+      try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      vocal.phase = 'idle';
+      vocal.recording = false;
+      restoreRecButtonUI();
+      return;
     }
 
     const B = S.arr.B || 4, maxBars = S.arr.totalBars || 1;
@@ -410,75 +492,110 @@ window.DemoMixer = (() => {
     const endSec = endQ != null ? scoreSecOfQ(endQ) : null;
     const wantCountIn = !!($d('dmCountIn') && $d('dmCountIn').checked);
 
-    // v68 修正：錄清唱時自動鎖定 1.0x 原速，確保人聲同伴奏及 DAW 分軌 100% 精準對拍唔走音（停錄後自動還原你原本嘅播放速度）
     vocal.recPrevSpeed = (S && Math.abs((S.speed || 1) - 1) > 0.001) ? S.speed : null;
     if (vocal.recPrevSpeed != null) {
       S.speed = 1;
       if ($d('spd')) $d('spd').textContent = '1x';
       try { if (S.arr) Tone.Transport.bpm.value = S.arr.bpm; } catch (e) {}
-      setStat('ℹ 錄清唱時已暫時鎖定 1.0x 原速（防慢速錄完還原甩拍），停止後會自動恢復你嘅速度。');
     }
 
-    const ctx = Tone.context.rawContext || Tone.getContext().rawContext;
+    // 建立獨立專用 Web AudioContext 並明確 resume()，100% 避開 Tone.js context 暫停／樣本率衝突
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const recCtx = new AC();
+    try { if (recCtx.state !== 'running') await recCtx.resume(); } catch (e) {}
+
+    vocal.recCtx = recCtx;
     vocal.recStream = stream;
-    vocal.recSampleRate = ctx.sampleRate || 44100;
+    vocal.recSampleRate = recCtx.sampleRate || 44100;
     vocal.recChunks = [];
     vocal.recStartSongSec = startSec;
     vocal.recPunchEndSec = endSec;
-    vocal.recording = true;
 
-    const src = ctx.createMediaStreamSource(stream);
-    const proc = ctx.createScriptProcessor(2048, 1, 1);
-    const silentSink = ctx.createGain();
+    const src = recCtx.createMediaStreamSource(stream);
+    const proc = recCtx.createScriptProcessor(2048, 1, 1);
+    const silentSink = recCtx.createGain();
     silentSink.gain.value = 0;
-    let capturing = false;
 
+    let framesSeen = 0;
     proc.onaudioprocess = ev => {
+      framesSeen++;
       const ch0 = ev.inputBuffer.getChannelData(0);
-      // 更新即時麥克風電平表
       let peak = 0;
-      for (let i = 0; i < ch0.length; i++) { const a = Math.abs(ch0[i]); if (a > peak) peak = a; }
+      for (let i = 0; i < ch0.length; i++) {
+        const a = Math.abs(ch0[i]);
+        if (a > peak) peak = a;
+      }
       const pkEl = $d('dmVocalPeak');
-      if (pkEl) pkEl.style.width = Math.min(100, Math.round(peak * 150)) + '%';
-      if (capturing && vocal.recording) {
+      if (pkEl) pkEl.style.width = Math.min(100, Math.round(peak * 160)) + '%';
+      if (vocal.phase === 'recording') {
         vocal.recChunks.push(new Float32Array(ch0));
       }
     };
     src.connect(proc);
     proc.connect(silentSink);
-    silentSink.connect(ctx.destination);
+    silentSink.connect(recCtx.destination);
     vocal.recSource = src;
     vocal.recProc = proc;
+    vocal.recSink = silentSink;
 
-    if ($d('dmRecBtn')) { $d('dmRecBtn').classList.add('live'); $d('dmRecBtn').textContent = '■ 停止錄音'; }
+    if ($d('dmRecBtn')) {
+      $d('dmRecBtn').disabled = false;
+      $d('dmRecBtn').classList.add('live');
+      $d('dmRecBtn').textContent = wantCountIn ? '✕ 取消預備拍' : '■ 停止錄音';
+    }
     if ($d('dmStopBtn')) $d('dmStopBtn').disabled = false;
 
     const beginCapture = async () => {
-      if (!vocal.recording) return;
-      capturing = true;
-      // 若係 Punch-in，錄音時暫時唔重播舊人聲，專心聽鋼琴伴奏唱新嘅呢段
+      if (vocal.phase !== 'countin' && vocal.phase !== 'arming') return;
+      try { if (vocal.recCtx && vocal.recCtx.state !== 'running') await vocal.recCtx.resume(); } catch (e) {}
+      vocal.recChunks = [];
+      vocal.phase = 'recording';
+      vocal.recStartedAt = performance.now();
+      if ($d('dmRecBtn')) $d('dmRecBtn').textContent = '■ 停止錄音（00:00）';
+
       const prevEn = vocal.enabled;
       vocal.enabled = false;
       seekQ(startQ);
       await play();
       vocal.enabled = prevEn;
-      setStat(punchOn
-        ? `● 分段重錄中（第 ${barA}–${barB} 小節）… 唱完會自動停止並無縫拼接`
-        : `● 清唱錄音中（由第 ${barA} 小節開始）… 戴耳筒跟伴奏唱，唱完按「■ 停止錄音」`);
+
+      const updateElapsed = () => {
+        if (vocal.phase !== 'recording') return;
+        const sec = Math.max(0, (performance.now() - vocal.recStartedAt) / 1000);
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(Math.floor(sec % 60)).padStart(2, '0');
+        if ($d('dmRecBtn')) $d('dmRecBtn').textContent = `■ 停止錄音（${mm}:${ss}）`;
+        setStat(punchOn
+          ? `● 分段重錄中 ${mm}:${ss}（第 ${barA}–${barB} 小節）… 唱完會自動停止並無縫拼接`
+          : `● 正式錄音中 ${mm}:${ss}（由第 ${barA} 小節開始）… 戴耳筒跟伴奏唱，唱完按「■ 停止錄音」`);
+      };
+      updateElapsed();
+      vocal.recTimerId = setInterval(updateElapsed, 250);
+
+      const startFrames = framesSeen;
+      vocal.recHealthTimer = setTimeout(() => {
+        if (vocal.phase === 'recording' && framesSeen === startFrames) {
+          setStat('⚠ 咪高峰串流未輸出音頻數據：請檢查 Windows 隱私權「麥克風存取權」或切換系統預設咪高峰裝置。');
+        }
+      }, 1000);
+
       if (punchOn && endSec != null) {
-        const durMs = Math.max(400, Math.round(((endSec - startSec) / (S.speed || 1)) * 1000) + 180);
-        vocal.recAutoStopTimer = setTimeout(() => { if (vocal.recording) stopVocalRecord(); }, durMs);
+        const durMs = Math.max(600, Math.round((endSec - startSec) * 1000) + 220);
+        vocal.recAutoStopTimer = setTimeout(() => {
+          if (vocal.phase === 'recording') stopVocalRecord();
+        }, durMs);
       }
     };
 
     if (wantCountIn) {
+      vocal.phase = 'countin';
       const click = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }, volume: -6 }).toDestination();
       vocal.countInSynth = click;
-      const beatMs = (60 / ((S.arr.bpm || 90) * (S.speed || 1))) * 1000;
+      const beatMs = (60 / (S.arr.bpm || 90)) * 1000;
       for (let i = 0; i < B; i++) {
         vocal.countInTimers.push(setTimeout(() => {
-          if (!vocal.recording) return;
-          setStat(`⏳ 預備拍：${i + 1} / ${B}（準備入唱…）`);
+          if (vocal.phase !== 'countin') return;
+          setStat(`⏳ 預備拍：${i + 1} / ${B}（請等倒數完亮起「● 正式錄音中」再開始唱…）`);
           try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n'); } catch (e) {}
         }, Math.round(i * beatMs)));
       }
@@ -493,31 +610,33 @@ window.DemoMixer = (() => {
   }
 
   function stopVocalRecord() {
-    if (!vocal.recording) return;
+    if (vocal.phase === 'idle' || vocal.phase === 'stopping') return;
+    const prevPhase = vocal.phase;
+    vocal.phase = 'stopping';
     vocal.recording = false;
     clearCountInTimers();
     if (S && S.playing) pause();
+    cleanupRecAudioGraph();
+    restoreRecButtonUI();
 
-    try { if (vocal.recProc) vocal.recProc.disconnect(); } catch (e) {}
-    try { if (vocal.recSource) vocal.recSource.disconnect(); } catch (e) {}
-    try { if (vocal.recStream) vocal.recStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-    vocal.recProc = null; vocal.recSource = null; vocal.recStream = null;
-    if ($d('dmVocalPeak')) $d('dmVocalPeak').style.width = '0%';
-    if ($d('dmRecBtn')) { $d('dmRecBtn').classList.remove('live'); $d('dmRecBtn').textContent = '● 開始錄清唱'; }
-    if ($d('dmStopBtn')) $d('dmStopBtn').disabled = true;
-    if (vocal.recPrevSpeed != null && S) {
-      S.speed = vocal.recPrevSpeed;
-      vocal.recPrevSpeed = null;
-      if ($d('spd')) $d('spd').textContent = S.speed + 'x';
-      try { if (S.arr) Tone.Transport.bpm.value = S.arr.bpm * S.speed; } catch (e) {}
+    if (prevPhase !== 'recording') {
+      vocal.recChunks = [];
+      vocal.phase = 'idle';
+      setStat('已取消清唱錄音（預備拍尚未開始收音）。');
+      return;
     }
 
     const totalLen = vocal.recChunks.reduce((a, c) => a + c.length, 0);
-    if (totalLen < 256) {
-      setStat('錄音太短，未寫入清唱軌。');
+    const sr = vocal.recSampleRate || 44100;
+    const durationSec = totalLen / sr;
+    vocal.phase = 'idle';
+
+    if (durationSec < 0.35 || totalLen < 512) {
+      vocal.recChunks = [];
+      setStat('⚠ 錄音少於 0.35 秒，未寫入清唱軌（請等紅色「● 正式錄音中」開始計時先唱，並確認電腦咪高峰未靜音）。');
       return;
     }
-    const sr = vocal.recSampleRate;
+
     const raw = new Float32Array(totalLen);
     let off = 0;
     for (const c of vocal.recChunks) { raw.set(c, off); off += c.length; }
@@ -537,11 +656,11 @@ window.DemoMixer = (() => {
       finalSamples = raw;
     }
 
-    const ctx = Tone.context.rawContext || Tone.getContext().rawContext;
-    const ab = ctx.createBuffer(1, finalSamples.length, sr);
+    const playCtx = (Tone.context && (Tone.context.rawContext || Tone.context._context)) || (new (window.AudioContext || window.webkitAudioContext)());
+    const ab = playCtx.createBuffer(1, finalSamples.length, sr);
     ab.getChannelData(0).set(finalSamples);
     setVocalBuffer(ab);
-    setStat(`✅ 清唱參考軌已錄好（${ab.duration.toFixed(1)} 秒${punchOn ? ' · 已完成分段無縫拼接' : ''}）！按「▶ 同步試聽伴奏＋清唱」即時聽效果！`);
+    setStat(`✅ 清唱參考軌已錄好（實錄 ${durationSec.toFixed(1)} 秒${punchOn ? ' · 已完成分段無縫拼接' : ''}）！按「▶ 同步試聽伴奏＋清唱」即時聽效果！`);
   }
 
   async function importVocalFile(file) {
@@ -1410,8 +1529,8 @@ window.DemoMixer = (() => {
     modal.onclick = e => { if (e.target === modal) close(); };
 
     // TAB 1 事件
-    $d('dmRecBtn').onclick = () => vocal.recording ? stopVocalRecord() : startVocalRecord();
-    $d('dmStopBtn').onclick = () => { if (vocal.recording) stopVocalRecord(); else { pause(); syncStopVocal(); } };
+    $d('dmRecBtn').onclick = () => (vocal.phase === 'idle') ? startVocalRecord() : stopVocalRecord();
+    $d('dmStopBtn').onclick = () => { if (vocal.phase !== 'idle') stopVocalRecord(); else { pause(); syncStopVocal(); } };
     $d('dmPlaySyncBtn').onclick = () => {
       if (!S || !S.arr) return;
       if (S.playing) { pause(); $d('dmPlaySyncBtn').textContent = '▶ 同步試聽伴奏＋清唱'; }
