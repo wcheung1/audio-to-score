@@ -386,7 +386,9 @@ window.StyleBrain = (() => {
           const val = dp[i - 1][j].c + stepCost(p, o);
           if (val < best) { best = val; bk = j; }
         });
-        return { c: best + o.cost, bk };
+        if (window.AppStorage) { AppStorage.onReady(() => { try { renderStyleSummary(); } catch (e) {} }); }
+
+  return { c: best + o.cost, bk };
       }));
     }
 
@@ -639,7 +641,9 @@ window.StyleBrain = (() => {
     const cb = document.getElementById('chUseLib');
     if (cb && !cb.checked) return null;
     try {
-      const o = JSON.parse(localStorage.getItem('os.styleLib') || 'null');
+      const o = window.AppStorage
+        ? AppStorage.getSync('os.styleLib', null)
+        : JSON.parse(localStorage.getItem('os.styleLib') || 'null');
       return (o && Array.isArray(o.songs) && o.songs.length) ? o : null;
     } catch (e) {
       return null;
@@ -715,7 +719,9 @@ window.StyleBrain = (() => {
   function renderStyleSummary() {
     const profile = (() => {
       try {
-        const o = JSON.parse(localStorage.getItem('os.styleLib') || 'null');
+        const o = window.AppStorage
+          ? AppStorage.getSync('os.styleLib', null)
+          : JSON.parse(localStorage.getItem('os.styleLib') || 'null');
         return (o && Array.isArray(o.songs)) ? o : { songs: [] };
       } catch (e) { return { songs: [] }; }
     })();

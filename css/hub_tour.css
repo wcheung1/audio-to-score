@@ -1,0 +1,461 @@
+/* ==================== v67 情境任務主控台 ＋ 口語搜功能 ＋ 聚光燈導覽 ＋ 無死胡同引導 (css/hub_tour.css) ==================== */
+/* 頂部主控台與搜功能快捷掣強調樣式 */
+#btnHomeHub{
+  background:linear-gradient(135deg,#1fb58f,#0f9674);
+  border-color:#34d399;
+  color:#04241b;
+  font-weight:800;
+}
+#btnHomeHub:hover{ filter:brightness(1.08); }
+#btnQuickSearch{
+  background:#152233;
+  border-color:#355273;
+  color:#bae6fd;
+  font-weight:700;
+}
+#btnQuickSearch:hover{ background:#1c3048; border-color:#38bdf8; color:#fff; }
+
+/* 空白頁升級：5 大情境快啟卡 */
+.empty-hub-strip{
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));
+  gap:8px;
+  margin:10px 0 14px;
+}
+.empty-hub-btn{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:3px;
+  padding:10px 11px;
+  border-radius:10px;
+  border:1px solid #d6e0ea;
+  background:#f8fafc;
+  color:#0f172a;
+  text-align:left;
+  cursor:pointer;
+  transition:transform .12s, border-color .14s, box-shadow .14s;
+}
+.empty-hub-btn:hover{
+  transform:translateY(-2px);
+  border-color:#1fb58f;
+  box-shadow:0 6px 16px rgba(15,150,116,.14);
+}
+.empty-hub-btn b{ font-size:13.5px; color:#0f172a; }
+.empty-hub-btn small{ font-size:11.5px; color:#475569; line-height:1.35; }
+
+/* ==================== 1. 🏠 情境任務主控台 (#hubDlg) ==================== */
+#hubDlg .hub-card{
+  width:min(1080px, 96vw);
+  max-height:92vh;
+  background:#11161f;
+  color:#e8edf4;
+  border:1px solid #2b3648;
+  border-radius:16px;
+  padding:18px 20px 20px;
+  display:flex;
+  flex-direction:column;
+  gap:13px;
+  overflow:auto;
+  box-shadow:0 26px 70px rgba(0,0,0,.66);
+}
+.hub-head{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  border-bottom:1px solid #242e3e;
+  padding-bottom:11px;
+}
+.hub-head h2{
+  margin:0;
+  font-size:20px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:#f8fafc;
+}
+.hub-ver{
+  font-size:11px;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(31,181,143,.18);
+  border:1px solid rgba(52,211,153,.45);
+  color:#86efac;
+  font-weight:700;
+}
+.hub-score-pill{
+  font-size:12px;
+  padding:4px 10px;
+  border-radius:999px;
+  background:#182231;
+  border:1px solid #2e4058;
+  color:#7dd3fc;
+  font-weight:600;
+}
+.hub-search-row{
+  display:flex;
+  gap:8px;
+  align-items:center;
+}
+.hub-search-row input{
+  flex:1;
+  background:#0a0e14;
+  border:1px solid #304056;
+  border-radius:10px;
+  padding:10px 14px;
+  color:#f8fafc;
+  font-size:14px;
+}
+.hub-search-row input:focus{
+  outline:none;
+  border-color:#34d399;
+  box-shadow:0 0 0 2px rgba(52,211,153,.22);
+}
+
+/* 第一層：5 大情境卡 */
+.hub-cat-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(290px, 1fr));
+  gap:12px;
+}
+.hub-cat{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  padding:15px 16px;
+  border-radius:13px;
+  border:1px solid #2b3749;
+  border-top:4px solid #1fb58f;
+  background:linear-gradient(180deg,#18212f 0%,#121822 100%);
+  cursor:pointer;
+  text-align:left;
+  color:#e8edf4;
+  transition:transform .14s, border-color .14s, box-shadow .14s;
+}
+.hub-cat:hover{
+  transform:translateY(-2px);
+  border-color:#4b6484;
+  box-shadow:0 12px 28px rgba(0,0,0,.38);
+}
+.hub-cat[data-c="practice"]{ border-top-color:#10b981; }
+.hub-cat[data-c="stand"]{ border-top-color:#38bdf8; }
+.hub-cat[data-c="create"]{ border-top-color:#f59e0b; }
+.hub-cat[data-c="theory"]{ border-top-color:#a855f7; }
+.hub-cat[data-c="score"]{ border-top-color:#fb7185; }
+.hub-cat-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.hub-cat-ico{ font-size:26px; line-height:1; }
+.hub-cat-cnt{
+  font-size:11px;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(255,255,255,.07);
+  color:#94a3b8;
+  font-weight:700;
+}
+.hub-cat h3{ margin:0; font-size:16px; color:#f8fafc; }
+.hub-cat p{ margin:0; font-size:12.5px; color:#a9b8ca; line-height:1.48; }
+.hub-cat-tags{
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px;
+  margin-top:4px;
+}
+.hub-cat-tags span{
+  font-size:11px;
+  padding:2px 7px;
+  border-radius:6px;
+  background:#0d131d;
+  border:1px solid #263345;
+  color:#cbd5e1;
+}
+
+/* 第二層：子任務卡片牆 */
+.hub-sub-view{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.hub-sub-view[hidden]{ display:none !important; }
+.hub-sub-hd{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.hub-sub-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));
+  gap:10px;
+}
+.hub-task-card{
+  background:#171f2b;
+  border:1px solid #2a374a;
+  border-radius:11px;
+  padding:12px 13px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.hub-task-card:hover{ border-color:#445c7a; }
+.hub-task-hd{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+}
+.hub-task-hd b{ font-size:14.5px; color:#f8fafc; }
+.hub-task-fit{
+  font-size:10.5px;
+  padding:2px 7px;
+  border-radius:999px;
+  background:rgba(56,189,248,.14);
+  color:#7dd3fc;
+  white-space:nowrap;
+}
+.hub-task-desc{
+  font-size:12.5px;
+  color:#b9c7d8;
+  line-height:1.48;
+  flex:1;
+}
+.hub-task-acts{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+  margin-top:2px;
+}
+.hub-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 11px;
+  border-radius:8px;
+  border:1px solid #324054;
+  background:#212b3a;
+  color:#e8edf4;
+  font-size:12.5px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.hub-btn:hover{ background:#2c394d; border-color:#4a607e; }
+.hub-btn.primary{ background:#1fb58f; border-color:#34d399; color:#04241b; }
+.hub-btn.primary:hover{ background:#29c79f; }
+.hub-btn.sky{ background:#0284c7; border-color:#38bdf8; color:#fff; }
+
+/* ==================== 2. 🔍 口語搜功能指令列 (#qsDlg) ==================== */
+#qsDlg .qs-card{
+  width:min(640px, 95vw);
+  max-height:82vh;
+  background:#121720;
+  color:#e8edf4;
+  border:1px solid #314056;
+  border-radius:14px;
+  padding:14px 16px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  box-shadow:0 24px 64px rgba(0,0,0,.68);
+}
+.qs-top{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+#qsInput{
+  flex:1;
+  background:#0a0e15;
+  border:1px solid #38bdf8;
+  border-radius:10px;
+  padding:10px 13px;
+  color:#fff;
+  font-size:14.5px;
+}
+#qsInput:focus{ outline:none; box-shadow:0 0 0 2px rgba(56,189,248,.28); }
+.qs-chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  font-size:11.5px;
+  color:#94a3b8;
+  align-items:center;
+}
+.qs-chip{
+  padding:3px 9px;
+  border-radius:999px;
+  border:1px solid #2e3f55;
+  background:#182230;
+  color:#bae6fd;
+  font-size:11.5px;
+  cursor:pointer;
+}
+.qs-chip:hover{ border-color:#34d399; color:#a7f3d0; }
+.qs-results{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  overflow-y:auto;
+  max-height:54vh;
+  padding-right:2px;
+}
+.qs-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:9px 11px;
+  border-radius:9px;
+  border:1px solid #253142;
+  background:#171f2b;
+  cursor:pointer;
+  transition:background .1s, border-color .1s;
+}
+.qs-item:hover,
+.qs-item.sel{
+  background:#152c3e;
+  border-color:#38bdf8;
+}
+.qs-item-l{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+.qs-item-l b{ font-size:13.5px; color:#f8fafc; }
+.qs-item-l small{ font-size:11.5px; color:#94a3b8; line-height:1.35; }
+.qs-item-cat{
+  font-size:10.5px;
+  padding:2px 8px;
+  border-radius:999px;
+  background:#0e1520;
+  border:1px solid #2d3e54;
+  color:#7ff0cf;
+  white-space:nowrap;
+}
+
+/* ==================== 3. 🧭 聚光燈互動導覽 (#tourOverlay) ==================== */
+.tour-ov{
+  position:fixed;
+  inset:0;
+  z-index:260;
+  pointer-events:auto;
+}
+.tour-ov[hidden]{ display:none !important; }
+.tour-ring{
+  position:fixed;
+  border-radius:10px;
+  border:2.5px solid #34d399;
+  box-shadow:0 0 0 9999px rgba(4,9,16,0.68), 0 0 22px rgba(52,211,153,0.7);
+  pointer-events:none;
+  transition:all .24s cubic-bezier(.22,.9,.32,1);
+}
+.tour-card{
+  position:fixed;
+  width:min(380px, calc(100vw - 24px));
+  background:#121b27;
+  color:#f1f5f9;
+  border:1px solid #34d399;
+  border-radius:13px;
+  padding:14px 16px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  box-shadow:0 18px 48px rgba(0,0,0,.65);
+  transition:top .22s ease, left .22s ease;
+}
+.tour-card-hd{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.tour-step-badge{
+  font-size:11px;
+  font-weight:800;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(16,185,129,.22);
+  color:#6ee7b7;
+  border:1px solid rgba(52,211,153,.45);
+}
+.tour-card h4{
+  margin:0;
+  font-size:15.5px;
+  color:#fff;
+}
+.tour-card p{
+  margin:0;
+  font-size:13px;
+  line-height:1.55;
+  color:#cbd5e1;
+}
+.tour-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  flex-wrap:wrap;
+  margin-top:4px;
+}
+.tour-replay-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:4px 9px;
+  border-radius:999px;
+  border:1px solid rgba(56,189,248,.48);
+  background:rgba(14,165,233,.16);
+  color:#bae6fd;
+  font-size:11.5px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.tour-replay-chip:hover{
+  background:rgba(14,165,233,.32);
+  color:#fff;
+}
+
+/* ==================== 4. 🚪 友善無死胡同引導卡 (#noScoreDlg) ==================== */
+#noScoreDlg .ns-card{
+  width:min(540px, 95vw);
+  background:#121822;
+  color:#e8edf4;
+  border:1px solid #304056;
+  border-radius:15px;
+  padding:18px 20px;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  box-shadow:0 24px 64px rgba(0,0,0,.66);
+}
+#noScoreDlg h3{ margin:0; font-size:17px; color:#f8fafc; }
+#noScoreDlg p{ margin:0; font-size:13px; color:#a9b8ca; line-height:1.5; }
+.ns-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:9px;
+}
+.ns-opt{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:3px;
+  padding:11px 12px;
+  border-radius:10px;
+  border:1px solid #2d3c52;
+  background:#182230;
+  color:#f1f5f9;
+  cursor:pointer;
+  text-align:left;
+  transition:border-color .14s, background .14s;
+}
+.ns-opt:hover{ border-color:#34d399; background:#142d2a; }
+.ns-opt.rec{ border-color:#34d399; background:rgba(16,185,129,.16); }
+.ns-opt b{ font-size:13.5px; }
+.ns-opt small{ font-size:11.5px; color:#94a3b8; line-height:1.35; }
+@media (max-width:600px){
+  .ns-grid{ grid-template-columns:1fr; }
+}

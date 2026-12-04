@@ -1,0 +1,436 @@
+/* ==================== v59 廣東歌 0243 協音與專業填詞工作台 (css/lyric_studio.css) ==================== */
+#lsDlg .ls-card{
+  width:min(1220px, 97vw);
+  max-height:93vh;
+  background:#13171e;
+  color:#e8edf3;
+  border:1px solid #2b3442;
+  border-radius:14px;
+  padding:15px 18px 18px;
+  display:flex;
+  flex-direction:column;
+  gap:11px;
+  overflow:hidden;
+  box-shadow:0 24px 64px rgba(0,0,0,.62);
+}
+.ls-head{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  border-bottom:1px solid #242c38;
+  padding-bottom:9px;
+  flex-shrink:0;
+}
+.ls-head h2{
+  margin:0;
+  font-size:18px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:#f5f8fc;
+}
+.ls-badge{
+  font-size:11px;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(31,181,143,.18);
+  border:1px solid rgba(41,199,159,.45);
+  color:#7ff0cf;
+  font-weight:700;
+}
+.ls-stat{
+  font-size:12.5px;
+  color:#8fe9ce;
+  background:rgba(31,181,143,.1);
+  border:1px solid rgba(31,181,143,.24);
+  border-radius:8px;
+  padding:6px 11px;
+  flex-shrink:0;
+}
+.ls-toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 11px;
+  align-items:center;
+  background:#19202a;
+  border:1px solid #283240;
+  border-radius:10px;
+  padding:8px 11px;
+  flex-shrink:0;
+}
+.ls-toolbar label{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  font-size:12.5px;
+  color:#b9c4d2;
+}
+.ls-toolbar select, .ls-toolbar input[type="text"], .ls-toolbar input[type="password"], .ls-toolbar input[type="number"]{
+  background:#10141b;
+  border:1px solid #303a49;
+  border-radius:6px;
+  padding:4px 8px;
+  color:#eef3f8;
+  font-size:12.5px;
+}
+.ls-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 11px;
+  border-radius:8px;
+  border:1px solid #313c4c;
+  background:#222a36;
+  color:#e8edf3;
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.ls-btn:hover{ background:#2c3646; border-color:#44546b; }
+.ls-btn.primary{ background:#1fb58f; border-color:#29c79f; color:#04241b; }
+.ls-btn.primary:hover{ background:#29c79f; }
+.ls-btn.ai{ background:linear-gradient(135deg,#2563eb,#7c3aed); border-color:#60a5fa; color:#fff; }
+.ls-btn.ai:hover{ filter:brightness(1.1); }
+.ls-btn.warn{ background:#854d0e; border-color:#ca8a04; color:#fef9c3; }
+.ls-btn.danger{ background:#4c1d24; border-color:#9f1239; color:#fecdd3; }
+.ls-btn:disabled{ opacity:.45; pointer-events:none; }
+
+/* 主體雙欄：左邊逐句填詞格，右邊協音字庫 ＋ 可選 DeepSeek AI 助手 */
+.ls-body{
+  display:grid;
+  grid-template-columns:minmax(0, 1.55fr) minmax(300px, 0.95fr);
+  gap:12px;
+  min-height:0;
+  flex:1;
+  overflow:hidden;
+}
+.ls-main{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  min-height:0;
+  overflow-y:auto;
+  padding-right:4px;
+}
+.ls-side{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  min-height:0;
+  overflow-y:auto;
+  padding-right:2px;
+}
+
+/* 摘要統計條 */
+.ls-summary{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
+  padding:7px 11px;
+  background:#121720;
+  border:1px solid #273140;
+  border-radius:9px;
+  font-size:12px;
+  color:#cbd5e1;
+}
+.ls-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 8px;
+  border-radius:999px;
+  font-weight:700;
+  font-size:11.5px;
+}
+.ls-pill.ok{ background:rgba(16,185,129,.18); color:#6ee7b7; border:1px solid rgba(16,185,129,.4); }
+.ls-pill.warn{ background:rgba(245,158,11,.18); color:#fcd34d; border:1px solid rgba(245,158,11,.4); }
+.ls-pill.err{ background:rgba(239,68,68,.2); color:#fca5a5; border:1px solid rgba(239,68,68,.45); }
+.ls-pill.info{ background:rgba(56,189,248,.16); color:#7dd3fc; border:1px solid rgba(56,189,248,.38); }
+
+/* 整段快貼區 */
+.ls-paste-bar{
+  display:flex;
+  gap:8px;
+  align-items:stretch;
+}
+.ls-paste-bar textarea{
+  flex:1;
+  min-height:44px;
+  max-height:92px;
+  resize:vertical;
+  background:#0f1319;
+  border:1px solid #2d3746;
+  border-radius:8px;
+  padding:6px 10px;
+  color:#eef3f8;
+  font-size:13px;
+  line-height:1.4;
+}
+
+/* 樂句卡片與逐音 0243 填詞格 */
+.ls-phrases{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.ls-phrase{
+  background:#181e28;
+  border:1px solid #283242;
+  border-radius:11px;
+  padding:9px 11px 11px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.ls-phrase.sel-line{
+  border-color:#38bdf8;
+  box-shadow:0 0 0 1px rgba(56,189,248,.28);
+}
+.ls-ph-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  font-size:12px;
+  color:#94a3b8;
+}
+.ls-ph-head b{ color:#e2e8f0; font-size:12.5px; }
+.ls-ph-code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:12px;
+  letter-spacing:.08em;
+  color:#7ff0cf;
+  background:#10151c;
+  padding:2px 7px;
+  border-radius:6px;
+  border:1px solid #263442;
+}
+.ls-rhyme-tag{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:700;
+  border:1px solid rgba(255,255,255,.22);
+}
+.ls-cells{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px 5px;
+  align-items:flex-end;
+}
+.ls-cell{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:2px;
+  width:52px;
+  padding:5px 3px 4px;
+  border-radius:8px;
+  background:#11161e;
+  border:1px solid #2a3444;
+  cursor:pointer;
+  transition:border-color .12s, transform .08s, background .12s;
+}
+.ls-cell:hover{ border-color:#4b5f7a; }
+.ls-cell.sel{
+  border-color:#38bdf8;
+  background:#142235;
+  box-shadow:0 0 0 2px rgba(56,189,248,.28);
+}
+.ls-cell.playing{
+  border-color:#fbbf24;
+  background:rgba(251,191,36,.16);
+  transform:translateY(-2px);
+}
+.ls-cell.st-ok{ border-bottom:3px solid #10b981; }
+.ls-cell.st-warn{ border-bottom:3px solid #f59e0b; background:rgba(245,158,11,.08); }
+.ls-cell.st-err{ border-bottom:3px solid #ef4444; background:rgba(239,68,68,.13); }
+.ls-cell-top{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  font-size:10.5px;
+  color:#94a3b8;
+  width:100%;
+}
+.ls-c-arrow{ font-weight:800; color:#7dd3fc; }
+.ls-c-0243{
+  display:inline-grid;
+  place-items:center;
+  min-width:18px;
+  height:18px;
+  border-radius:5px;
+  font-weight:800;
+  font-size:12px;
+}
+.ls-t0{ background:rgba(99,102,241,.26); color:#c7d2fe; }
+.ls-t2{ background:rgba(14,165,233,.24); color:#7dd3fc; }
+.ls-t4{ background:rgba(16,185,129,.24); color:#6ee7b7; }
+.ls-t3{ background:rgba(245,158,11,.26); color:#fde68a; }
+.ls-c-pitch{
+  font-size:10px;
+  color:#64748b;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.ls-cell input{
+  width:42px;
+  text-align:center;
+  background:#0a0d12;
+  border:1px solid #303b4d;
+  border-radius:6px;
+  padding:4px 2px;
+  color:#fff;
+  font-size:16px;
+  font-weight:700;
+}
+.ls-cell input:focus{
+  outline:none;
+  border-color:#38bdf8;
+}
+.ls-cell-foot{
+  font-size:9.5px;
+  min-height:13px;
+  color:#94a3b8;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:48px;
+}
+.ls-cell.st-ok .ls-cell-foot{ color:#6ee7b7; }
+.ls-cell.st-warn .ls-cell-foot{ color:#fcd34d; }
+.ls-cell.st-err .ls-cell-foot{ color:#fca5a5; font-weight:700; }
+.ls-breath{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  align-self:center;
+  padding:2px 5px;
+  border-radius:5px;
+  background:rgba(56,189,248,.14);
+  color:#38bdf8;
+  font-size:12px;
+  font-weight:800;
+  user-select:none;
+  margin:0 1px;
+}
+
+/* 側邊協音字庫 & AI 面板 */
+.ls-panel{
+  background:#181e28;
+  border:1px solid #283242;
+  border-radius:11px;
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.ls-panel h3{
+  margin:0;
+  font-size:13.5px;
+  color:#f1f5f9;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+}
+.ls-sel-box{
+  font-size:12px;
+  line-height:1.5;
+  color:#cbd5e1;
+  background:#10151c;
+  border:1px solid #253040;
+  border-radius:8px;
+  padding:7px 9px;
+}
+.ls-dict-controls{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  align-items:center;
+}
+.ls-dict-controls select, .ls-dict-controls input{
+  background:#10141b;
+  border:1px solid #303a49;
+  border-radius:6px;
+  padding:4px 7px;
+  color:#eef3f8;
+  font-size:12px;
+}
+.ls-dict-grid{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  max-height:190px;
+  overflow-y:auto;
+  padding:4px 2px;
+}
+.ls-word-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  padding:4px 8px;
+  border-radius:7px;
+  background:#111720;
+  border:1px solid #2e3a4c;
+  color:#f1f5f9;
+  font-size:14px;
+  font-weight:700;
+  cursor:pointer;
+}
+.ls-word-chip:hover{ border-color:#29c79f; background:#14302b; color:#7ff0cf; }
+.ls-word-chip small{ font-size:10px; font-weight:500; color:#7dd3fc; }
+.ls-word-chip.w2{ font-size:13px; border-color:#3b4d66; background:#162030; }
+
+/* DeepSeek AI 區塊 */
+.ls-ai-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:6px;
+}
+.ls-ai-grid input, .ls-ai-grid select{
+  width:100%;
+  box-sizing:border-box;
+  background:#10141b;
+  border:1px solid #303a49;
+  border-radius:6px;
+  padding:5px 8px;
+  color:#eef3f8;
+  font-size:12.5px;
+}
+.ls-ai-sug{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+.ls-ai-sug-item{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  padding:6px 9px;
+  border-radius:8px;
+  background:#101620;
+  border:1px solid #2d3b4f;
+  cursor:pointer;
+  font-size:12.5px;
+  color:#e2e8f0;
+}
+.ls-ai-sug-item:hover{ border-color:#60a5fa; background:#162336; }
+.ls-ai-sug-item small{ color:#94a3b8; font-size:11px; }
+.ls-sec-note{
+  font-size:11px;
+  color:#8da0b8;
+  line-height:1.4;
+}
+
+@media (max-width:860px){
+  .ls-body{ grid-template-columns:1fr; overflow-y:auto; }
+  .ls-main, .ls-side{ overflow:visible; }
+}

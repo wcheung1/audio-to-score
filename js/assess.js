@@ -252,7 +252,7 @@ window.Assess = (() => {
       } else if (ev.extra) {
         extra++;
         bm.extra++;
-        if (ev.hand === 'LH') bm.lhErr++; else bm.rhErr++;
+        if (ev.hand === 'LH') bm.lhErr++; else if (ev.hand === 'RH') bm.rhErr++;
       } else {
         wrong++;
         bm.wrong++;
@@ -911,9 +911,12 @@ window.Assess = (() => {
     const nFrames = Math.max(4, Math.ceil(durSec * fps));
     const chroma = Array.from({ length: nFrames }, () => new Float32Array(12));
 
+    const swR = scoreCtx.swing || 0, swBt = scoreCtx.meterBeatType || 4;
     for (const t of scoreCtx.targets) {
-      const fA = clamp(Math.floor(((t.q - q0) * spq) * fps), 0, nFrames - 1);
-      const fB = clamp(Math.ceil(((Math.max(t.e, t.q + 0.15) - q0) * spq) * fps), fA + 1, nFrames);
+      const swS = applySwingQ(t.q, swR, swBt);
+      const swE = applySwingQ(Math.max(t.e, t.q + 0.15), swR, swBt);
+      const fA = clamp(Math.floor(((swS - q0) * spq) * fps), 0, nFrames - 1);
+      const fB = clamp(Math.ceil(((swE - q0) * spq) * fps), fA + 1, nFrames);
       const pc = ((t.pitch % 12) + 12) % 12;
       const pc5 = (pc + 7) % 12;
       const w = (t.vel || 75) / 100;
@@ -1044,8 +1047,10 @@ window.Assess = (() => {
     const events = [];
     const matchedRecFrames = new Set();
 
+    const swR = scoreCtx.swing || 0, swBt = scoreCtx.meterBeatType || 4;
     for (const t of scoreCtx.targets) {
-      const rf = clamp(Math.round(((t.q - ref.q0) * ref.spq) * ref.fps), 0, ref.nFrames - 1);
+      const swQ = applySwingQ(t.q, swR, swBt);
+      const rf = clamp(Math.round(((swQ - ref.q0) * ref.spq) * ref.fps), 0, ref.nFrames - 1);
       const cfCenter = Math.round(refToRec[rf]);
       const win = Math.max(2, Math.round(0.18 * feat.fps));
       const fA = clamp(cfCenter - win, 0, feat.pitchSal.length - 1);
@@ -1156,9 +1161,9 @@ window.Assess = (() => {
           mode: 'tempo',
           bar: barEst,
           q: qEst,
-          hand: 'RH',
+          hand: 'MIX',
           target: null,
-          played: 60,
+          played: null,
           vel: rmsToVel(feat.rms[f]) / 127,
           ok: false,
           extra: true,
@@ -1226,19 +1231,43 @@ window.Assess = (() => {
     const targets = scoreCtx.targets;
     if (!targets.length) throw new Error('目前所選範圍內樂譜無音符');
 
-    const t0Score = targets[0].q;
-    const tEndScore = targets[targets.length - 1].q;
+    const swR = scoreCtx.swing || 0, swBt = scoreCtx.meterBeatType || 4;
+    const t0Score = applySwingQ(targets[0].q, swR, swBt);
+    const tEndScore = applySwingQ(targets[targets.length - 1].q, swR, swBt);
     const qSpan = Math.max(1, tEndScore - t0Score);
     const t0Play = played[0].t;
     const tEndPlay = played[played.length - 1].t;
     const refSpq = 60 / (scoreCtx.bpm || 100);
-    const estSpq = clamp((tEndPlay - t0Play) / qSpan, refSpq * 0.45, refSpq * 2.2);
+
+    // v68 強化：以局部音符間距中位數估算真實演奏速度（抗中途停頓與半曲錄音失真）
+    const scoreSteps = [];
+    for (const tn of targets) {
+      const sq = applySwingQ(tn.q, swR, swBt);
+      if (!scoreSteps.length || sq - scoreSteps[scoreSteps.length - 1] > 0.08) scoreSteps.push(sq);
+    }
+    const playSteps = [];
+    for (const pn of played) {
+      if (!playSteps.length || pn.t - playSteps[playSteps.length - 1] > 0.045) playSteps.push(pn.t);
+    }
+    const localSpqs = [];
+    const limPair = Math.min(scoreSteps.length, playSteps.length) - 1;
+    for (let k = 0; k < limPair; k++) {
+      const dq = scoreSteps[k + 1] - scoreSteps[k];
+      const dt = playSteps[k + 1] - playSteps[k];
+      if (dq >= 0.2 && dt >= 0.06 && dt <= refSpq * dq * 2.8) {
+        const candSpq = dt / dq;
+        if (candSpq >= refSpq * 0.4 && candSpq <= refSpq * 2.4) localSpqs.push(candSpq);
+      }
+    }
+    const globalSpq = (tEndPlay - t0Play) / qSpan;
+    const estSpq = clamp(localSpqs.length >= 6 ? median(localSpqs) : globalSpq, refSpq * 0.45, refSpq * 2.2);
 
     let rollingOffset = t0Play - t0Score * estSpq;
+    let consecMiss = 0;
     const events = [];
 
     for (const tn of targets) {
-      const swQ = applySwingQ(tn.q, scoreCtx.swing || 0, scoreCtx.meterBeatType || 4);
+      const swQ = applySwingQ(tn.q, swR, swBt);
       const expT = swQ * estSpq + rollingOffset;
       const winSec = Math.max(0.28, estSpq * 0.75);
       let best = null, bestDist = Infinity;
@@ -1252,6 +1281,22 @@ window.Assess = (() => {
           bestDist = Math.abs(dt);
         }
       }
+      // 中途停頓再重連保護：連續漏配 >= 2 粒後，容許向前搜索最多 6 秒重新對齊停頓後落點
+      if (!best && consecMiss >= 2) {
+        const resyncWin = Math.max(2.5, Math.min(6.0, estSpq * 6));
+        for (const pn of played) {
+          if (pn.used) continue;
+          const dt = pn.t - expT;
+          if (dt < 0) continue;
+          if (dt > resyncWin) break;
+          if (pn.pitch === tn.pitch) {
+            best = pn;
+            rollingOffset = pn.t - swQ * estSpq;
+            break;
+          }
+        }
+      }
+      if (best) consecMiss = 0; else consecMiss++;
       if (best) {
         best.used = true;
         const dtMs = Math.round((best.t - expT) * 1000);
@@ -1371,9 +1416,13 @@ window.Assess = (() => {
     };
   }
 
-  /* ==================== 6. 進步曲線紀錄（localStorage） ==================== */
+  /* ==================== 6. 進步曲線紀錄（v69 IndexedDB 大容量儲存＋自動遷移） ==================== */
   function loadHistory() {
     try {
+      if (window.AppStorage) {
+        const arr = AppStorage.getSync(HIST_KEY, []);
+        return Array.isArray(arr) ? arr : [];
+      }
       const raw = localStorage.getItem(HIST_KEY);
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
@@ -1382,10 +1431,33 @@ window.Assess = (() => {
     }
   }
 
+  let _quotaWarned = false;
   function saveHistory(arr) {
-    try {
-      localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(-300)));
-    } catch (e) {}
+    const trimmed = Array.isArray(arr) ? arr.slice(-2000) : [];
+    if (window.AppStorage) {
+      AppStorage.set(HIST_KEY, trimmed, {
+        fallbackTransform: a => (Array.isArray(a) ? a.slice(-200) : [])
+      }).catch(() => {});
+      return true;
+    }
+    const caps = [300, 150, 60];
+    for (const cap of caps) {
+      try {
+        localStorage.setItem(HIST_KEY, JSON.stringify(trimmed.slice(-cap)));
+        return true;
+      } catch (e) {}
+    }
+    if (!_quotaWarned) {
+      _quotaWarned = true;
+      setTimeout(() => alert('⚠ 瀏覽器本機儲存空間已滿，未能保存新嘅進步曲線紀錄。建議喺「📈 進步曲線」先匯出 JSON 備份，再清除部分舊紀錄。'), 60);
+    }
+    return false;
+  }
+  if (window.AppStorage) {
+    AppStorage.onReady(() => {
+      const modal = $a('assessModal');
+      if (modal && !modal.hidden && state.activeTab === 'history') renderHistory();
+    });
   }
 
   function recordHistory(rep) {
@@ -1837,9 +1909,11 @@ window.Assess = (() => {
     const drop = $a('asDropZone');
     const finp = $a('asFileInput');
     drop.onclick = () => finp.click();
-    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('drag'); }));
-    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('drag'); }));
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); drop.classList.add('drag'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('drag'); }));
     drop.addEventListener('drop', e => {
+      e.preventDefault();
+      e.stopPropagation();
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) selectUploadFile(f);
     });
@@ -1907,7 +1981,16 @@ window.Assess = (() => {
     $a('asTabHistory').hidden = tab !== 'history';
 
     if (tab === 'report' && state.currentReport) {
-      setTimeout(() => drawRadarChart($a('asRadarCanvas'), state.currentReport.dims), 20);
+      setTimeout(() => {
+        if (window.ExamScorer && typeof ExamScorer.onRenderReport === 'function') {
+          ExamScorer.onRenderReport(state.currentReport, state.rawPayload, { drawRadar: drawRadarChart, jumpPracticeBar });
+        } else {
+          drawRadarChart($a('asRadarCanvas'), state.currentReport.dims);
+        }
+        if (window.ExamReport && typeof ExamReport.onRenderReport === 'function') {
+          ExamReport.onRenderReport(state.currentReport, state.rawPayload, { drawRadar: drawRadarChart, jumpPracticeBar });
+        }
+      }, 25);
     } else if (tab === 'upload') {
       syncUploadDefaults();
     } else if (tab === 'history') {
@@ -2359,6 +2442,7 @@ window.Assess = (() => {
     refreshReportView: renderReport,
     jumpPracticeBar,
     getLastReport() { return state.currentReport; },
-    getHistory: loadHistory
+    getHistory: loadHistory,
+    saveHistory
   };
 })();

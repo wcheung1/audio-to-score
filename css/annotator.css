@@ -1,0 +1,262 @@
+/* ==================== v65 Apple Pencil 專業手寫批註系統 (css/annotator.css) ==================== */
+.sheet{ position:relative; }
+#paper{ position:relative; }
+
+.an-layer{
+  position:absolute;
+  inset:0;
+  z-index:25;
+  pointer-events:none;
+  overflow:visible;
+}
+.an-layer.active{
+  pointer-events:auto;
+}
+.an-layer.pencil-only{
+  touch-action:pan-x pan-y;
+}
+.an-layer.active:not(.pencil-only){
+  touch-action:none;
+}
+.an-canvas{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  display:block;
+}
+.an-stickers{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.an-sticker{
+  position:absolute;
+  transform:translate(-50%, -50%);
+  padding:2px 7px;
+  border-radius:6px;
+  background:rgba(255,255,255,0.88);
+  border:1px solid rgba(15,23,42,0.18);
+  box-shadow:0 2px 8px rgba(0,0,0,0.14);
+  font-weight:700;
+  line-height:1.25;
+  white-space:pre-wrap;
+  max-width:220px;
+  user-select:none;
+  cursor:move;
+  pointer-events:none;
+}
+.an-layer.active .an-sticker{
+  pointer-events:auto;
+}
+.an-sticker.stamp-only{
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  padding:0 2px;
+}
+.an-sticker.eraser-hover{
+  outline:2px dashed #ef4444;
+  background:rgba(239,68,68,0.15) !important;
+}
+
+/* 夜間反白倒置模式：確保手寫批註中深色文字貼紙仍然清晰 */
+body.paper-night .an-sticker:not(.stamp-only),
+.stand-ov.theme-night .an-sticker:not(.stamp-only){
+  background:rgba(15,23,42,0.9);
+  border-color:rgba(148,163,184,0.35);
+}
+
+/* 浮動專業筆盒工具列（支援主畫面與琴架全螢幕共用） */
+.an-bar{
+  position:fixed;
+  top:58px;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:160;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  max-width:min(980px, calc(100vw - 20px));
+  padding:9px 12px;
+  border-radius:14px;
+  background:rgba(17,23,33,0.95);
+  border:1px solid rgba(71,85,105,0.65);
+  box-shadow:0 16px 42px rgba(0,0,0,0.52);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  color:#e8edf4;
+}
+.an-bar[hidden]{ display:none !important; }
+.an-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+}
+.an-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:5px 9px;
+  border-radius:8px;
+  border:1px solid #334155;
+  background:#1e2634;
+  color:#e2e8f0;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+  user-select:none;
+}
+.an-btn:hover{ background:#2a3548; border-color:#4b5f7a; }
+.an-btn.on{
+  background:linear-gradient(135deg,#1fb58f,#0f9674);
+  border-color:#34d399;
+  color:#04241b;
+}
+.an-btn.danger{ background:#4c1d24; border-color:#9f1239; color:#fecdd3; }
+.an-btn:disabled{ opacity:.42; pointer-events:none; }
+
+/* 快捷筆槽（6–8 支常用自訂筆） */
+.an-slots{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:3px 5px;
+  border-radius:9px;
+  background:#0f141c;
+  border:1px solid #263244;
+}
+.an-slot{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:30px;
+  height:28px;
+  border-radius:7px;
+  border:1px solid transparent;
+  background:#19212e;
+  cursor:pointer;
+  font-size:13px;
+}
+.an-slot:hover{ border-color:#475569; }
+.an-slot.on{
+  border-color:#38bdf8;
+  background:#152c44;
+  box-shadow:0 0 0 2px rgba(56,189,248,0.28);
+}
+.an-slot-dot{
+  position:absolute;
+  right:3px;
+  bottom:3px;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  border:1px solid rgba(255,255,255,0.65);
+}
+
+/* 12 色調色盤 */
+.an-colors{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  flex-wrap:wrap;
+}
+.an-swatch{
+  width:20px;
+  height:20px;
+  border-radius:50%;
+  border:2px solid rgba(255,255,255,0.24);
+  cursor:pointer;
+  transition:transform .1s, border-color .1s;
+}
+.an-swatch:hover{ transform:scale(1.14); }
+.an-swatch.on{
+  border-color:#fff;
+  transform:scale(1.18);
+  box-shadow:0 0 0 2px rgba(56,189,248,0.65);
+}
+
+/* 印章彈出面板 */
+.an-stamp-pop{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  padding:7px 9px;
+  border-radius:9px;
+  background:#0f151f;
+  border:1px solid #2c3a4f;
+}
+.an-stamp-pop[hidden]{ display:none !important; }
+.an-stamp-chip{
+  padding:4px 8px;
+  border-radius:7px;
+  border:1px solid #334155;
+  background:#1b2433;
+  color:#f1f5f9;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+.an-stamp-chip:hover{ border-color:#38bdf8; background:#1c3148; }
+.an-stamp-chip.on{ border-color:#34d399; background:#11443a; color:#a7f3d0; }
+
+.an-stat{
+  font-size:11.5px;
+  color:#8fe9ce;
+  margin-left:auto;
+}
+.an-pill-chk{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 9px;
+  border-radius:999px;
+  background:#111824;
+  border:1px solid #334155;
+  font-size:12px;
+  font-weight:600;
+  color:#cbd5e1;
+  cursor:pointer;
+  user-select:none;
+}
+.an-pill-chk.on{
+  border-color:#38bdf8;
+  background:rgba(56,189,248,0.18);
+  color:#bae6fd;
+}
+
+/* ==================== 三種護眼紙色（主畫面同步適用） ==================== */
+body.paper-sepia .score-wrap{ background:#e6dcc6; }
+body.paper-sepia .sheet{
+  background:#f6eedb !important;
+  color:#2b2116 !important;
+  box-shadow:0 2px 10px rgba(74,56,28,0.18);
+}
+body.paper-sepia #paper svg path,
+body.paper-sepia #paper svg text,
+body.paper-sepia #paper svg line{
+  color:#2b2116;
+}
+body.paper-night .score-wrap{ background:#0b0f16; }
+body.paper-night .sheet{
+  background:#121824 !important;
+  color:#e5edf7 !important;
+  box-shadow:0 2px 14px rgba(0,0,0,0.55);
+}
+body.paper-night #paper svg path,
+body.paper-night #paper svg text,
+body.paper-night #paper svg line{
+  fill:#e5edf7;
+  stroke:#e5edf7;
+}
+body.paper-night #paper svg .abc-cursor{
+  stroke:#34d399 !important;
+}
+body.paper-night #paper svg .hl,
+body.paper-night #paper svg .hl path{
+  fill:#38bdf8 !important;
+  stroke:#38bdf8 !important;
+}

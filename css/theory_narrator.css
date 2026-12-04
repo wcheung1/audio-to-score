@@ -1,0 +1,270 @@
+/* ==================== v64 好和弦式互動導賞課堂 ＋ 偷師小測驗 ＋ 圖文筆記 (css/theory_narrator.css) ==================== */
+.tn-shell{
+  display:flex;
+  flex-direction:column;
+  gap:11px;
+}
+.tn-bar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 10px;
+  align-items:center;
+  background:#19202b;
+  border:1px solid #293445;
+  border-radius:10px;
+  padding:9px 12px;
+}
+.tn-mode-badge{
+  font-size:11.5px;
+  font-weight:700;
+  padding:3px 9px;
+  border-radius:999px;
+  background:rgba(16,185,129,.18);
+  border:1px solid rgba(52,211,153,.42);
+  color:#86efac;
+}
+.tn-mode-badge.is-ai{
+  background:rgba(124,58,237,.22);
+  border-color:rgba(167,139,250,.55);
+  color:#ddd6fe;
+}
+.tn-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 11px;
+  border-radius:8px;
+  border:1px solid #323e50;
+  background:#222b38;
+  color:#e8edf3;
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.tn-btn:hover{ background:#2c3748; border-color:#4b5e79; }
+.tn-btn.primary{ background:#1fb58f; border-color:#29c79f; color:#04241b; }
+.tn-btn.primary:hover{ background:#29c79f; }
+.tn-btn.ai{ background:linear-gradient(135deg,#2563eb,#7c3aed); border-color:#818cf8; color:#fff; }
+.tn-btn.ai:hover{ filter:brightness(1.1); }
+.tn-btn.sky{ background:#0284c7; border-color:#38bdf8; color:#fff; }
+.tn-btn.danger{ background:#4c1d24; border-color:#9f1239; color:#fecdd3; }
+.tn-btn.on{ background:#14532d; border-color:#34d399; color:#d1fae5; }
+.tn-btn:disabled{ opacity:.45; pointer-events:none; }
+
+/* AI 金鑰設定條（折疊精簡） */
+.tn-ai-panel{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
+  background:#121721;
+  border:1px dashed #344156;
+  border-radius:10px;
+  padding:8px 12px;
+  font-size:12px;
+  color:#94a3b8;
+}
+.tn-ai-panel input{
+  background:#0a0e14;
+  border:1px solid #303b4d;
+  border-radius:6px;
+  padding:5px 8px;
+  color:#eef3f8;
+  font-size:12px;
+}
+
+/* 進度條 */
+.tn-prog-wrap{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font-size:12px;
+  color:#cbd5e1;
+}
+.tn-prog-track{
+  flex:1;
+  height:7px;
+  border-radius:999px;
+  background:#1e2633;
+  overflow:hidden;
+  border:1px solid #2b3648;
+}
+.tn-prog-fill{
+  display:block;
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg,#1fb58f,#38bdf8);
+  transition:width .25s ease;
+}
+
+/* 主體雙欄：左邊互動步驟卡，右邊監製改編建議 ＋ 偷師小測驗 */
+.tn-split{
+  display:grid;
+  grid-template-columns:minmax(0, 1.45fr) minmax(300px, 0.95fr);
+  gap:12px;
+}
+.tn-cards{
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+  max-height:470px;
+  overflow-y:auto;
+  padding-right:3px;
+}
+.tn-card{
+  background:#171e29;
+  border:1px solid #293446;
+  border-left:4px solid #38bdf8;
+  border-radius:10px;
+  padding:11px 13px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  transition:border-color .15s, background .15s, box-shadow .15s;
+}
+.tn-card.active{
+  border-color:#34d399;
+  border-left-color:#10b981;
+  background:#122526;
+  box-shadow:0 0 0 2px rgba(16,185,129,.22);
+}
+.tn-card.done{
+  border-left-color:#64748b;
+  opacity:.92;
+}
+.tn-card-hd{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.tn-card-hd b{ font-size:14px; color:#f8fafc; }
+.tn-phase-pill{
+  font-size:11px;
+  font-weight:700;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(56,189,248,.16);
+  color:#7dd3fc;
+  border:1px solid rgba(56,189,248,.38);
+}
+.tn-phase-pill.speaking{ background:rgba(251,191,36,.2); color:#fde68a; border-color:rgba(251,191,36,.45); }
+.tn-phase-pill.demo{ background:rgba(16,185,129,.22); color:#6ee7b7; border-color:rgba(16,185,129,.45); }
+.tn-card-body{
+  font-size:13px;
+  line-height:1.58;
+  color:#d9e2ee;
+}
+.tn-card-acts{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  align-items:center;
+}
+.tn-demo-chip{
+  border:1px solid #334358;
+  background:#101620;
+  color:#bae6fd;
+  border-radius:7px;
+  padding:4px 9px;
+  font-size:11.5px;
+  font-weight:700;
+  cursor:pointer;
+}
+.tn-demo-chip:hover{ border-color:#38bdf8; background:#152538; color:#fff; }
+.tn-demo-chip.ab{ border-color:rgba(168,85,247,.5); color:#e9d5ff; background:rgba(168,85,247,.12); }
+
+/* 右側：監製改編建議 ＋ 偷師小測驗 */
+.tn-side{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  max-height:470px;
+  overflow-y:auto;
+  padding-right:2px;
+}
+.tn-box{
+  background:#171e29;
+  border:1px solid #293446;
+  border-radius:10px;
+  padding:11px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.tn-box h3{
+  margin:0;
+  font-size:13.5px;
+  color:#f8fafc;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:6px;
+}
+.tn-prod-item{
+  background:#111720;
+  border:1px solid #283446;
+  border-radius:8px;
+  padding:8px 10px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.tn-prod-item b{ font-size:12.5px; color:#fde68a; }
+.tn-prod-item p{ margin:0; font-size:12px; line-height:1.45; color:#cbd5e1; }
+
+/* 偷師小測驗 */
+.tn-q-card{
+  background:#111720;
+  border:1px solid #2a3648;
+  border-radius:9px;
+  padding:9px 10px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.tn-q-hd{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:6px;
+  font-size:12.5px;
+  font-weight:700;
+  color:#f1f5f9;
+  line-height:1.4;
+}
+.tn-q-opts{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:5px;
+}
+.tn-q-opt{
+  text-align:left;
+  padding:6px 8px;
+  border-radius:7px;
+  border:1px solid #334155;
+  background:#18202c;
+  color:#e2e8f0;
+  font-size:11.5px;
+  cursor:pointer;
+  transition:border-color .12s, background .12s;
+}
+.tn-q-opt:hover{ border-color:#38bdf8; background:#1c293c; }
+.tn-q-opt.correct{ border-color:#10b981; background:rgba(16,185,129,.22); color:#a7f3d0; font-weight:700; }
+.tn-q-opt.wrong{ border-color:#ef4444; background:rgba(239,68,68,.2); color:#fecaca; }
+.tn-q-exp{
+  font-size:11.5px;
+  line-height:1.45;
+  padding:6px 8px;
+  border-radius:7px;
+  background:rgba(16,185,129,.1);
+  border:1px solid rgba(16,185,129,.28);
+  color:#a7f3d0;
+}
+
+@media (max-width:860px){
+  .tn-split{ grid-template-columns:1fr; }
+  .tn-cards, .tn-side{ max-height:none; overflow:visible; }
+}

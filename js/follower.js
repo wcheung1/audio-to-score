@@ -24,12 +24,14 @@ window.Follower = (() => {
     listening: false,          // 正在聽聲 / 收 MIDI 追譜中
     standOpen: false,          // 琴架全螢幕看譜模式開啟中
     standView: 'staff',        // 'staff' | 'jianpu'
-    navMode: 'half',           // 'scroll' | 'half' | 'page'（琴架預設半頁預載，主頁一律平滑捲動）
+    navMode: 'half',           // 'scroll' | 'half' | 'page' | 'two'（琴架預設半頁預載；v65 新增橫屏雙頁並排 two）
     lookAheadBeats: 2,         // 提前翻頁拍數（預設 2 拍）
     micSens: 52,               // 15..95（靈敏度，越高噪音門檻越低）
     replayProtect: true,       // 重彈回跳保護
     silenceLock: true,         // 低音量靜音鎖定
-    nightMode: false,          // 琴架暗色護眼模式
+    nightMode: false,          // 相容舊標記
+    paperTheme: (()=>{ try{ const t=localStorage.getItem('os.paperTheme.v65'); return ['white','sepia','night'].includes(t)?t:'white'; }catch(e){ return 'white'; } })(),
+    halfSplitRatio: (()=>{ try{ const r=parseFloat(localStorage.getItem('os.standHalfRatio.v65')||'0.5'); return isFinite(r)?Math.max(0.25,Math.min(0.75,r)):0.5; }catch(e){ return 0.5; } })(),
     hudMinimized: false,       // 琴架全螢幕收起頂部工具列
     zoom: 1.0,                 // 琴架字體／譜面縮放（0.85 / 1.0 / 1.2）
 
@@ -598,6 +600,9 @@ window.Follower = (() => {
     st.lastTickAt = performance.now();
     if (st.micTimer) clearInterval(st.micTimer);
     st.micTimer = setInterval(audioTick, FRAME_MS);
+    if (st._syncStandTheme) st._syncStandTheme(st.paperTheme);
+    if (window.TunerFlash) TunerFlash.syncFlashUI();
+    if (window.SetlistPdf && SetlistPdf.syncStandSetlistUI) SetlistPdf.syncStandSetlistUI();
     updateListeningBtns();
     updateLedUI();
     syncCursorAndScroll(true);
@@ -694,6 +699,11 @@ window.Follower = (() => {
     ov.innerHTML = `
       <div class="stand-bar" id="stTopBar">
         <span class="stand-title" id="stTitle">琴架看譜模式</span>
+        <span class="st-setlist-nav" id="stSetlistNav" hidden>
+          <button type="button" class="fl-btn" id="stPrevSong" title="切換至歌單上一首曲目">⏮ 上一首</button>
+          <span id="stSetlistCur" style="font-size:12px;color:#7ff0cf;font-weight:700;padding:0 4px"></span>
+          <button type="button" class="fl-btn" id="stNextSong" title="切換至歌單下一首曲目">下一首 ⏭</button>
+        </span>
         <button type="button" class="fl-btn primary" id="stListenBtn" title="開啟 / 暫停 AI 聽聲自動翻頁">🎙 開始聽聲翻頁</button>
 
         <div class="stand-seg" id="stViewSeg" title="切換五線譜或簡譜＋歌詞">
@@ -703,6 +713,7 @@ window.Follower = (() => {
 
         <div class="stand-seg" id="stNavSeg" title="選擇翻頁或捲動方式">
           <button type="button" data-nav="half" class="on">📑 半頁預載</button>
+          <button type="button" data-nav="two">📖 雙頁並排</button>
           <button type="button" data-nav="page">📄 整頁翻頁</button>
           <button type="button" data-nav="scroll">📜 平滑捲動</button>
         </div>
@@ -726,7 +737,13 @@ window.Follower = (() => {
         </label>
 
         <button type="button" class="fl-btn" id="stResetBtn" title="將追譜游標重設去第 1 小節">⏮ 重設起點</button>
-        <button type="button" class="fl-btn" id="stNightBtn" title="切換日間白紙 / 夜間護眼模式">🌙 夜間</button>
+        <select id="stPaperTheme" title="三種護眼紙色：純白紙 / 羊皮紙護眼 / 夜間反白倒置（與主畫面同步）" style="background:#0d1a26;color:#e8f2f9;border:1px solid #2b4a62;border-radius:7px;padding:4px 7px;font-size:12.5px">
+          <option value="white">☀️ 純白紙</option>
+          <option value="sepia">📜 羊皮紙</option>
+          <option value="night">🌙 夜間反白</option>
+        </select>
+        <button type="button" class="fl-btn" id="stAnnotBtn" title="開啟 Apple Pencil / 手寫批註筆盒（支援筆指分離防誤觸）">✏️ 批註</button>
+        <button type="button" class="fl-btn" id="stFlashBtn" title="無聲視覺閃光節拍器（柔和邊框閃動強弱拍）">💡 閃光拍</button>
         <button type="button" class="fl-btn" id="stMinHudBtn" title="收起工具列，全螢幕無干擾看譜（右上角可隨時展開）">⤢ 隱藏工具列</button>
         <span style="flex:1"></span>
         <span class="fl-led paused" id="stLed"><i></i><span id="stLedTxt">待機</span></span>
@@ -762,6 +779,8 @@ window.Follower = (() => {
     $f('stExitBtn').onclick = closeStandMode;
     $f('stMiniExit').onclick = closeStandMode;
     $f('stResetBtn').onclick = () => alignToBar(1);
+    if ($f('stPrevSong')) $f('stPrevSong').onclick = () => { if (window.SetlistPdf) SetlistPdf.stepSetlistSong(-1, true); };
+    if ($f('stNextSong')) $f('stNextSong').onclick = () => { if (window.SetlistPdf) SetlistPdf.stepSetlistSong(1, true); };
 
     $f('stMinHudBtn').onclick = () => {
       st.hudMinimized = true;
@@ -773,11 +792,30 @@ window.Follower = (() => {
       ov.classList.remove('hud-min');
       setTimeout(renderStandScore, 40);
     };
-    $f('stNightBtn').onclick = () => {
-      st.nightMode = !st.nightMode;
-      ov.classList.toggle('night', st.nightMode);
-      $f('stNightBtn').textContent = st.nightMode ? '☀️ 日間' : '🌙 夜間';
+    const syncStandTheme = theme => {
+      const th = ['white', 'sepia', 'night'].includes(theme) ? theme : 'white';
+      st.paperTheme = th;
+      st.nightMode = th === 'night';
+      ov.classList.remove('theme-white', 'theme-sepia', 'theme-night', 'night');
+      ov.classList.add('theme-' + th);
+      if (th === 'night') ov.classList.add('night');
+      if ($f('stPaperTheme')) $f('stPaperTheme').value = th;
     };
+    syncStandTheme(st.paperTheme);
+    if ($f('stPaperTheme')) {
+      $f('stPaperTheme').onchange = e => {
+        const th = e.target.value;
+        if (typeof window.setPaperTheme === 'function') window.setPaperTheme(th);
+        else syncStandTheme(th);
+      };
+    }
+    if ($f('stAnnotBtn')) {
+      $f('stAnnotBtn').onclick = () => { if (window.Annotator) Annotator.toggle(); };
+    }
+    if ($f('stFlashBtn')) {
+      $f('stFlashBtn').onclick = () => { if (window.TunerFlash) TunerFlash.toggleFlash(); };
+    }
+    st._syncStandTheme = syncStandTheme;
 
     $f('stViewSeg').querySelectorAll('button').forEach(btn => {
       btn.onclick = () => {
@@ -792,7 +830,7 @@ window.Follower = (() => {
       btn.onclick = () => {
         st.navMode = btn.dataset.nav;
         $f('stNavSeg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.nav === st.navMode));
-        ov.classList.remove('mode-scroll', 'mode-half', 'mode-page');
+        ov.classList.remove('mode-scroll', 'mode-half', 'mode-page', 'mode-two');
         ov.classList.add('mode-' + st.navMode);
         st.halfPreloadNextTop = false;
         renderStandScore();
@@ -884,6 +922,7 @@ window.Follower = (() => {
       const el = document.createElement('div');
       el.className = 'stand-sys';
       el.dataset.line = String(i);
+      el.dataset.sysidx = String(i);
       el.dataset.bar = String(startBar + 1);
       el.innerHTML = `<span class="stand-sys-tag">第 ${startBar + 1}${endBar > startBar ? '–' + (endBar + 1) : ''} 小節</span><div class="st-abc-host"></div>`;
       const host = el.querySelector('.st-abc-host');
@@ -1016,6 +1055,20 @@ window.Follower = (() => {
     return systems;
   }
 
+  function computeHalfSplit(totalLines, ratio) {
+    const r = clamp(Number(ratio) || 0.5, 0.25, 0.75);
+    const n = Math.max(1, Math.round(totalLines || 1));
+    if (n <= 1) return { ratio: r, topPct: Math.round(r * 100), botPct: Math.round((1 - r) * 100), topCount: 1, botCount: 0 };
+    const topCount = clamp(Math.round(n * r), 1, n - 1);
+    return {
+      ratio: r,
+      topPct: Math.round(r * 100),
+      botPct: Math.round((1 - r) * 100),
+      topCount,
+      botCount: n - topCount
+    };
+  }
+
   function renderStandScore() {
     if (!st.standOpen || (typeof S === 'undefined' || !S || !S.arr)) return;
     const stage = $f('stStage');
@@ -1030,14 +1083,15 @@ window.Follower = (() => {
     const availH = Math.max(360, stage.clientHeight || (window.innerHeight - 110));
     const estSysH = st.standView === 'jianpu' ? (135 * st.zoom) : (165 * st.zoom);
     let perPage = clamp(Math.floor((availH - 36) / estSysH), 2, 6);
-    if (st.navMode === 'half' && perPage % 2 !== 0) perPage = Math.max(2, perPage - 1);
-    const halfCount = Math.max(1, Math.floor(perPage / 2));
+    const splitInfo = computeHalfSplit(perPage, st.halfSplitRatio);
+    const halfCount = splitInfo.topCount;
 
     const pages = [];
     for (let i = 0; i < systems.length; i += perPage) {
       const slice = systems.slice(i, i + perPage);
-      const topLines = slice.slice(0, halfCount);
-      const botLines = slice.slice(halfCount);
+      const splitSlice = computeHalfSplit(slice.length, st.halfSplitRatio);
+      const topLines = slice.slice(0, splitSlice.topCount);
+      const botLines = slice.slice(splitSlice.topCount);
       pages.push({
         pageIdx: pages.length,
         allLines: slice,
@@ -1073,13 +1127,27 @@ window.Follower = (() => {
       for (const sys of st.standSystems) sheet.appendChild(sys.el);
       stage.appendChild(sheet);
       updateStandPageLabel();
+      if (window.Annotator) Annotator.onStandRender();
       return;
     }
 
     const pages = st.standPages;
     if (!pages.length) return;
-    const curP = pages[clamp(st.standPageIdx, 0, pages.length - 1)];
-    const nextP = pages[st.standPageIdx + 1] || null;
+    const curIdx = clamp(st.standPageIdx, 0, pages.length - 1);
+    const curP = pages[curIdx];
+    const nextP = pages[curIdx + 1] || null;
+
+    if (st.navMode === 'two') {
+      const targetIdx = pages.findIndex(p => lookAheadQ >= p.startQ - 1e-4 && lookAheadQ < p.endQ - 1e-4);
+      const wantSpread = targetIdx >= 0 ? Math.floor(targetIdx / 2) * 2 : Math.floor(st.standPageIdx / 2) * 2;
+      const curSpread = Math.floor(st.standPageIdx / 2) * 2;
+      if (wantSpread !== curSpread) {
+        st.standPageIdx = wantSpread;
+        mountStandCurrentView();
+        syncStandPlaybackView(curQ, lookAheadQ, false);
+      }
+      return;
+    }
 
     if (st.navMode === 'page') {
       const wrap = document.createElement('div');
@@ -1087,35 +1155,102 @@ window.Follower = (() => {
       for (const sys of curP.allLines) wrap.appendChild(sys.el);
       stage.appendChild(wrap);
       updateStandPageLabel();
+      if (window.Annotator) Annotator.onStandRender();
       return;
     }
 
-    // 半頁預載模式 (Half-Page Preload)
+    if (st.navMode === 'two') {
+      const spreadIdx = Math.floor(curIdx / 2) * 2;
+      const leftP = pages[spreadIdx];
+      const rightP = pages[spreadIdx + 1] || null;
+      const spread = document.createElement('div');
+      spread.className = 'stand-two-wrap';
+
+      const colL = document.createElement('div');
+      colL.className = 'stand-two-col';
+      colL.innerHTML = `<div class="stand-two-hdr">第 ${leftP.pageIdx + 1} 頁（m${leftP.startBar + 1}–${leftP.endBar + 1}）</div>`;
+      for (const sys of leftP.allLines) colL.appendChild(sys.el);
+
+      const colR = document.createElement('div');
+      colR.className = 'stand-two-col';
+      if (rightP) {
+        colR.innerHTML = `<div class="stand-two-hdr">第 ${rightP.pageIdx + 1} 頁（m${rightP.startBar + 1}–${rightP.endBar + 1}）</div>`;
+        for (const sys of rightP.allLines) colR.appendChild(sys.el);
+      } else {
+        colR.innerHTML = '<div class="stand-two-empty">（全曲終）</div>';
+      }
+
+      spread.appendChild(colL);
+      spread.appendChild(colR);
+      stage.appendChild(spread);
+      updateStandPageLabel();
+      if (window.Annotator) Annotator.onStandRender();
+      return;
+    }
+
+    // 半頁預載模式 (Half-Page Preload) ＋ v65 可手動上下拖動分隔線
     const wrap = document.createElement('div');
     wrap.className = 'stand-half-wrap';
+    const sp = computeHalfSplit(curP.allLines.length, st.halfSplitRatio);
 
     const topSlot = document.createElement('div');
     topSlot.className = 'stand-half-slot' + (st.halfPreloadNextTop && nextP ? ' preloaded' : '');
+    topSlot.style.flex = `${sp.topPct} 1 0`;
     const topSrc = (st.halfPreloadNextTop && nextP) ? nextP.topLines : curP.topLines;
     for (const sys of topSrc) topSlot.appendChild(sys.el);
 
     const divBar = document.createElement('div');
-    divBar.className = 'stand-half-divider';
+    divBar.className = 'stand-half-divider draggable';
+    divBar.title = '上下拖動即可自由調整半頁分割比例（自動記憶位置）';
+    const gripHtml = `<span class="stand-half-grip">⋮⋮ ${sp.topPct}% / ${sp.botPct}%</span>`;
     if (st.halfPreloadNextTop && nextP) {
-      divBar.innerHTML = `<span>⬆ 已預載第 ${nextP.pageIdx + 1} 頁上半部（第 ${nextP.topLines[0].startBar + 1} 小節起）</span><span>⬇ 繼續閱讀第 ${curP.pageIdx + 1} 頁下半部</span>`;
+      divBar.innerHTML = `<span>⬆ 已預載第 ${nextP.pageIdx + 1} 頁上半（m${nextP.topLines[0].startBar + 1} 起）</span>${gripHtml}<span>⬇ 第 ${curP.pageIdx + 1} 頁下半</span>`;
     } else {
-      divBar.innerHTML = `<span>⬆ 第 ${curP.pageIdx + 1} 頁上半部</span><span>⬇ 第 ${curP.pageIdx + 1} 頁下半部（彈過分隔線自動預載下頁）</span>`;
+      divBar.innerHTML = `<span>⬆ 第 ${curP.pageIdx + 1} 頁上半</span>${gripHtml}<span>⬇ 第 ${curP.pageIdx + 1} 頁下半（可上下拖動分隔線）</span>`;
     }
 
     const botSlot = document.createElement('div');
     botSlot.className = 'stand-half-slot';
+    botSlot.style.flex = `${sp.botPct} 1 0`;
     for (const sys of curP.botLines) botSlot.appendChild(sys.el);
+
+    let draggingDiv = false;
+    divBar.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      draggingDiv = true;
+      divBar.classList.add('dragging');
+      try { divBar.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    divBar.addEventListener('pointermove', e => {
+      if (!draggingDiv) return;
+      e.preventDefault();
+      const wr = wrap.getBoundingClientRect();
+      if (wr.height <= 40) return;
+      const nextR = clamp((e.clientY - wr.top) / wr.height, 0.25, 0.75);
+      st.halfSplitRatio = Math.round(nextR * 100) / 100;
+      const spLive = computeHalfSplit(curP.allLines.length, st.halfSplitRatio);
+      topSlot.style.flex = `${spLive.topPct} 1 0`;
+      botSlot.style.flex = `${spLive.botPct} 1 0`;
+      const gp = divBar.querySelector('.stand-half-grip');
+      if (gp) gp.textContent = `⋮⋮ ${spLive.topPct}% / ${spLive.botPct}%`;
+    });
+    const finishDivDrag = () => {
+      if (!draggingDiv) return;
+      draggingDiv = false;
+      divBar.classList.remove('dragging');
+      try { localStorage.setItem('os.standHalfRatio.v65', String(st.halfSplitRatio)); } catch (_) {}
+      renderStandScore();
+    };
+    divBar.addEventListener('pointerup', finishDivDrag);
+    divBar.addEventListener('pointercancel', finishDivDrag);
 
     wrap.appendChild(topSlot);
     wrap.appendChild(divBar);
     wrap.appendChild(botSlot);
     stage.appendChild(wrap);
     updateStandPageLabel();
+    if (window.Annotator) Annotator.onStandRender();
   }
 
   function updateStandPageLabel() {
@@ -1123,6 +1258,11 @@ window.Follower = (() => {
     if (!lbl) return;
     if (st.navMode === 'scroll') {
       lbl.textContent = `捲動模式（共 ${st.totalBars} 小節）`;
+    } else if (st.navMode === 'two') {
+      const tot = Math.max(1, st.standPages.length);
+      const sp0 = Math.floor(clamp(st.standPageIdx, 0, tot - 1) / 2) * 2;
+      const pA = sp0 + 1, pB = Math.min(tot, sp0 + 2);
+      lbl.textContent = pB > pA ? `第 ${pA}–${pB} / ${tot} 頁（雙頁並排）` : `第 ${pA} / ${tot} 頁（雙頁並排）`;
     } else {
       const tot = Math.max(1, st.standPages.length);
       lbl.textContent = `第 ${st.standPageIdx + 1} / ${tot} 頁` + (st.navMode === 'half' && st.halfPreloadNextTop ? '（下頁半頁已預載）' : '');
@@ -1137,7 +1277,8 @@ window.Follower = (() => {
       return;
     }
     const maxP = Math.max(0, st.standPages.length - 1);
-    const nextIdx = clamp(st.standPageIdx + delta, 0, maxP);
+    const stepDelta = st.navMode === 'two' ? delta * 2 : delta;
+    const nextIdx = clamp((st.navMode === 'two' ? Math.floor(st.standPageIdx / 2) * 2 : st.standPageIdx) + stepDelta, 0, maxP);
     if (nextIdx === st.standPageIdx && !st.halfPreloadNextTop) return;
     st.standPageIdx = nextIdx;
     st.halfPreloadNextTop = false;
@@ -1282,7 +1423,7 @@ window.Follower = (() => {
     const ov = $f('standOverlay');
     if (ov) {
       ov.hidden = false;
-      ov.classList.remove('mode-scroll', 'mode-half', 'mode-page');
+      ov.classList.remove('mode-scroll', 'mode-half', 'mode-page', 'mode-two');
       ov.classList.add('mode-' + st.navMode);
     }
     // 嘗試進入原生全螢幕（iPad Safari 如唔支援會無縫用滿版 fixed overlay）
@@ -1540,6 +1681,8 @@ window.Follower = (() => {
     alignToBar,
     onScoreClick,
     onScoreRender,
+    setPaperTheme(th) { if (st._syncStandTheme) st._syncStandTheme(th); else st.paperTheme = th; },
+    computeHalfSplit,
     // 供單元測試與診斷讀取內部狀態
     _debug: {
       buildTemplates,

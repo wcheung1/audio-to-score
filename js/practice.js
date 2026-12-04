@@ -26,6 +26,13 @@ window.Practice = (() => {
     loopB: 4,             // 1-indexed bar
     pickABStep: 0,        // 0 = off, 1 = waiting A, 2 = waiting B
     autoSpeed: false,     // 每次達標循環自動 +5%
+    // v61 三合一智能分段循環練法（自主浮動快控 / 智能副駕駛建議 / 自動組塊闖關）
+    chunkCtrl: (()=>{ try{ const v=localStorage.getItem('os.prChunkCtrl'); return ['copilot','manual','ladder'].includes(v)?v:'copilot'; }catch(e){ return 'copilot'; } })(),
+    chunkSize: (()=>{ try{ const v=localStorage.getItem('os.prChunkSize'); return ['auto','2','4','8'].includes(v)?v:'4'; }catch(e){ return '4'; } })(),
+    seamNote: (()=>{ try{ const v=localStorage.getItem('os.prSeamNote'); return v===null?true:v==='1'; }catch(e){ return true; } })(),
+    midiQuickCtrl: (()=>{ try{ const v=localStorage.getItem('os.prMidiQuick'); return v===null?true:v==='1'; }catch(e){ return true; } })(),
+    ladder: { stages: [], stageIdx: 0, streak: 0, mastered: false },
+    copilot: { curChunkIdx: -1, chunkErr: 0, chunkStall: 0, stepEnteredAt: 0, pending: null, dismissTimer: null },
     autoReport: true,     // 完成一段／全曲後自動彈出五維評測報告
     kbInput: true,        // 電腦鍵盤彈奏開關
     midiSound: true,      // 外接 MIDI 是否同步觸發本機鋼琴音色
@@ -73,6 +80,7 @@ window.Practice = (() => {
     // 預備拍狀態
     countingIn: false,
     countInTimers: [],
+    countInSynth: null,
 
     // MIDI
     midiAcc: null,
@@ -167,10 +175,29 @@ window.Practice = (() => {
           <label title="每次成功練完一段（準確率 ≥ 85%）自動加速 +5%，慢慢練到原速"><input type="checkbox" id="prAutoSpd"> 📈 自動遞增速 (+5%)</label>
         </div>
         <div class="pr-grp">
+          <label title="v61 分段肌肉記憶練法：智能副駕駛（發現錯音／卡頓時於句尾溫柔提議循環）、自主快控（全螢幕左下浮動掣隨時手動 Loop／下一段／合併）、自動組塊闖關（1–4 連對 3 次 → 5–8 連對 3 次 → 合併 1–8 自動推進）">分段練法
+            <select id="prChunkCtrl">
+              <option value="copilot">💡 智能副駕駛建議</option>
+              <option value="manual">🖐️ 自主浮動快控</option>
+              <option value="ladder">🤖 自動組塊闖關</option>
+            </select>
+          </label>
+          <label title="每個肌肉記憶組塊嘅小節數（自動 = 跟隨流行作曲工作台段落，未分段則每 4 小節）">組塊
+            <select id="prChunkSize">
+              <option value="4">4 小節</option>
+              <option value="2">2 小節</option>
+              <option value="8">8 小節</option>
+              <option value="auto">自動分段</option>
+            </select>
+          </label>
+          <label title="專業鋼琴跨接法則：每次循環練習自動多彈埋下一小節第 1 拍（接縫音），徹底消除第 4 節去第 5 節停頓感"><input type="checkbox" id="prSeamOn" checked> 🔗 跨接下拍首音</label>
+          <label title="免離鍵手勢（僅於全曲無超低音時自動生效）：按電鋼琴最底 A0 = 立即重彈本段；B0 = 確認副駕駛建議或開關本段循環"><input type="checkbox" id="prMidiCtrlOn" checked> 🎹 琴鍵快控(A0/B0)</label>
+        </div>
+        <div class="pr-grp">
           <button type="button" class="pr-btn warn" id="prWeakGo" title="自動揀出錯音最多嘅薄弱小節，設成 A-B 循環並即時重練" disabled>🔥 一鍵重練薄弱小節</button>
           <button type="button" class="pr-btn" id="prReportBtn" title="查看五維度練琴評測報告、Top 5 薄弱小節同進步曲線">📊 練琴報告</button>
           <button type="button" class="pr-btn" id="prPolishBtn" title="AI 一鍵修音：將啱啱練琴演奏自動修復錯音、微調節奏並加上音樂廳殘響匯出">✨ AI 修音</button>
-          <label title="完成一段或全曲後自動彈出五維練琴評測報告"><input type="checkbox" id="prAutoReport" checked> 自動報告</label>
+          <label title="完成全曲後自動彈出五維練琴評測報告（開啟 A-B 循環時會喺背景更新紀錄，唔會打斷循環）"><input type="checkbox" id="prAutoReport" checked> 自動報告</label>
           <button type="button" class="pr-btn" id="prClearErr" title="清除目前對錯標記同薄弱小節統計">🧹 清除統計</button>
         </div>
       </div>
@@ -193,6 +220,22 @@ window.Practice = (() => {
           <span class="pr-mic-notes" id="prMicNotes">—</span>
           <label title="真琴收音偶爾會將泛音高／低八度：開咗就只要音名啱都當命中"><input type="checkbox" id="prOctTol"> 八度寬容</label>
         </div>
+        <div class="pr-grp">
+          <label title="v62 廣東話鋼琴老師語音旁白：一落手彈琴即刻靜音讓路，絕唔蓋過琴聲！">老師旁白
+            <select id="prVoiceMode">
+              <option value="coach">👩‍🏫 廣東話點評</option>
+              <option value="cue">🗣️ 簡短指令</option>
+              <option value="off">🔇 靜音</option>
+            </select>
+          </label>
+          <select id="prVoiceSel" title="揀選香港廣東話老師語音（iPad 推薦 Sinji/Siri；Windows Edge 推薦 HiuGaai/HiuMaan）" style="max-width:138px"></select>
+          <select id="prVoiceRate" title="老師講話語速">
+            <option value="0.9">0.9x 慢</option>
+            <option value="1.02" selected>1.0x 標準</option>
+            <option value="1.15">1.15x 爽快</option>
+          </select>
+          <button type="button" class="pr-btn" id="prVoiceTest" title="試聽一把廣東話老師聲，同時喺 iPad 解鎖語音發聲">🔊 試聽</button>
+        </div>
       </div>
 
       <div class="pr-hud">
@@ -205,6 +248,11 @@ window.Practice = (() => {
           <span>連對 <b id="prStatStreak">0</b></span>
           <span id="prStatLoopWrap" hidden>循環 <b id="prStatLoop">0</b></span>
         </span>
+      </div>
+      <div class="pr-ladder-row" id="prLadderRow" hidden>
+        <div class="pr-ladder-stages" id="prLadderStages"></div>
+        <span class="pr-ladder-stars" id="prLadderStars"></span>
+        <span class="pr-ladder-goal" id="prLadderGoal"></span>
       </div>
       <div class="pr-weak-wrap" id="prWeakList" hidden></div>
     `;
@@ -317,6 +365,108 @@ window.Practice = (() => {
     $p('prAutoSpd').onchange = e => { st.autoSpeed = e.target.checked; };
 
     $p('prWeakGo').onclick = () => practiceWeakest();
+    buildFloatingQuickUI();
+    if ($p('prChunkCtrl')) {
+      $p('prChunkCtrl').value = st.chunkCtrl;
+      $p('prChunkCtrl').onchange = e => {
+        st.chunkCtrl = e.target.value || 'copilot';
+        try { localStorage.setItem('os.prChunkCtrl', st.chunkCtrl); } catch (_) {}
+        dismissCopilotToast();
+    if (window.VoiceCoach) VoiceCoach.stop(true);
+        if (st.chunkCtrl === 'ladder') {
+          initChunkLadder(true);
+        } else {
+          syncLadderUI();
+          syncFloatDockUI();
+        }
+        const msg = st.chunkCtrl === 'ladder'
+          ? '🤖 自動組塊闖關已啟動：1–4 連對 3 次 → 5–8 連對 3 次 → 自動合併 1–8，全程免離鍵！'
+          : st.chunkCtrl === 'copilot'
+            ? '💡 智能副駕駛已啟用：直線彈琴時如某段錯音或卡頓過多，句尾會溫柔提議循環重練'
+            : '🖐️ 自主浮動快控模式：全螢幕左下角隨時一鍵重彈、鎖定循環、跳下段或合併上段';
+        setFeedback(msg, 'info');
+      };
+    }
+    if ($p('prChunkSize')) {
+      $p('prChunkSize').value = st.chunkSize;
+      $p('prChunkSize').onchange = e => {
+        st.chunkSize = e.target.value || '4';
+        try { localStorage.setItem('os.prChunkSize', st.chunkSize); } catch (_) {}
+        if (st.chunkCtrl === 'ladder') initChunkLadder(true);
+        else syncFloatDockUI();
+      };
+    }
+    if ($p('prSeamOn')) {
+      $p('prSeamOn').checked = !!st.seamNote;
+      $p('prSeamOn').onchange = e => {
+        st.seamNote = !!e.target.checked;
+        try { localStorage.setItem('os.prSeamNote', st.seamNote ? '1' : '0'); } catch (_) {}
+        if (st.loopOn) { rebuildTargets(); paintScoreMarks(); syncFloatDockUI(); }
+      };
+    }
+    if ($p('prMidiCtrlOn')) {
+      $p('prMidiCtrlOn').checked = !!st.midiQuickCtrl;
+      $p('prMidiCtrlOn').onchange = e => {
+        st.midiQuickCtrl = !!e.target.checked;
+        try { localStorage.setItem('os.prMidiQuick', st.midiQuickCtrl ? '1' : '0'); } catch (_) {}
+      };
+    }
+    if (window.VoiceCoach) {
+      const syncVoiceUI = () => {
+        const vm = $p('prVoiceMode'), vs = $p('prVoiceSel'), vr = $p('prVoiceRate'), fv = $p('prFlVoice');
+        if (vm) vm.value = VoiceCoach.mode;
+        if (vr) vr.value = String(VoiceCoach.rate);
+        if (vs) {
+          const list = VoiceCoach.voices || [];
+          const opts = ['<option value="">自動揀最佳粵語聲</option>'].concat(
+            list.map(v => {
+              const shortNm = String(v.name || '').replace(/^Microsoft\s+/i, '').replace(/\s+Online\s*\(Natural\)/i, ' (自然)').slice(0, 26);
+              return `<option value="${esc(v.voiceURI)}">${esc(shortNm)} [${esc(v.lang)}]</option>`;
+            })
+          );
+          vs.innerHTML = opts.join('');
+          vs.value = VoiceCoach.voiceURI || '';
+        }
+        if (fv) {
+          const muted = VoiceCoach.mode === 'off';
+          fv.classList.toggle('on', !muted);
+          fv.textContent = muted ? '🔇 靜音' : (VoiceCoach.mode === 'coach' ? '👩‍🏫 老師聲' : '🗣️ 指令聲');
+        }
+      };
+      VoiceCoach.onChange(syncVoiceUI);
+      VoiceCoach.refreshVoices();
+      syncVoiceUI();
+      if ($p('prVoiceMode')) {
+        $p('prVoiceMode').onchange = e => {
+          VoiceCoach.unlock();
+          VoiceCoach.setMode(e.target.value);
+          const m = VoiceCoach.mode;
+          setFeedback(m === 'off' ? '🔇 已靜音老師旁白' : m === 'cue' ? '🗣️ 已切換為廣東話簡短指令（彈琴時自動靜音讓路）' : '👩‍🏫 已啟用廣東話老師完整點評（每段結束給予技巧建議）', 'info');
+        };
+      }
+      if ($p('prVoiceSel')) {
+        $p('prVoiceSel').onchange = e => {
+          VoiceCoach.unlock();
+          VoiceCoach.setVoiceURI(e.target.value);
+          VoiceCoach.testVoice();
+        };
+      }
+      if ($p('prVoiceRate')) {
+        $p('prVoiceRate').onchange = e => {
+          VoiceCoach.setRate(e.target.value);
+        };
+      }
+      if ($p('prVoiceTest')) {
+        $p('prVoiceTest').onclick = () => {
+          const r = VoiceCoach.testVoice();
+          if (!VoiceCoach.hasSpeechAPI()) {
+            setFeedback('⚠ 呢個瀏覽器唔支援語音朗讀，將只顯示老師字幕提示', 'info');
+          } else if (!r.isCantonese) {
+            setFeedback('💡 未偵測到系統香港粵語聲，已自動用中文語音；iPad 可喺設定→輔助使用→朗讀內容下載粵語，Windows 推薦用 Edge', 'info');
+          }
+        };
+      }
+    }
     if ($p('prReportBtn')) $p('prReportBtn').onclick = () => { if (window.Assess) Assess.openReportFromPractice(); };
     if ($p('prPolishBtn')) $p('prPolishBtn').onclick = () => { if (window.Masterclass) Masterclass.open('polish'); };
     if ($p('prAutoReport')) $p('prAutoReport').onchange = e => { st.autoReport = e.target.checked; };
@@ -452,6 +602,433 @@ window.Practice = (() => {
     return { rh, lh, extra: parts };
   }
 
+
+  /* ==================== v61 三合一智能組塊循環練法（自主快控 / 副駕駛建議 / 自動闖關） ==================== */
+  function buildChunkGroups(totalBars, sizeOpt, sections) {
+    const n = Math.max(1, totalBars || 1);
+    if (sizeOpt === 'auto' && Array.isArray(sections) && sections.length >= 2) {
+      const sorted = sections
+        .filter(s => s && typeof s.bar0 === 'number' && typeof s.bar1 === 'number')
+        .map(s => ({
+          barA: Math.max(1, Math.min(n, Math.round(s.bar0) + 1)),
+          barB: Math.max(1, Math.min(n, Math.round(s.bar1) + 1)),
+          label: String(s.label || '').trim()
+        }))
+        .filter(s => s.barB >= s.barA)
+        .sort((a, b) => a.barA - b.barA);
+      if (sorted.length >= 2) return sorted;
+    }
+    const sz = Math.max(2, Math.min(8, parseInt(sizeOpt, 10) || 4));
+    const groups = [];
+    for (let a = 1; a <= n; a += sz) {
+      const b = Math.min(n, a + sz - 1);
+      if (b === n && b === a && groups.length > 0) {
+        groups[groups.length - 1].barB = n;
+      } else {
+        groups.push({ barA: a, barB: b, label: `m${a}–${b}` });
+      }
+    }
+    return groups;
+  }
+
+  function buildChunkLadder(totalBars, sizeOpt, sections) {
+    const groups = buildChunkGroups(totalBars, sizeOpt, sections);
+    const stages = [];
+    if (!groups.length) return stages;
+    stages.push({
+      barA: groups[0].barA,
+      barB: groups[0].barB,
+      kind: 'chunk',
+      goal: 3,
+      label: `m${groups[0].barA}–${groups[0].barB}`
+    });
+    for (let i = 1; i < groups.length; i++) {
+      const g = groups[i];
+      stages.push({
+        barA: g.barA,
+        barB: g.barB,
+        kind: 'chunk',
+        goal: 3,
+        label: `m${g.barA}–${g.barB}`
+      });
+      stages.push({
+        barA: groups[0].barA,
+        barB: g.barB,
+        kind: 'combine',
+        goal: 2,
+        label: `🔗 合併 m${groups[0].barA}–${g.barB}`
+      });
+    }
+    return stages;
+  }
+
+  function advanceChunkLadderState(ladState, accPct, wrongCount) {
+    const next = {
+      stages: ladState.stages || [],
+      stageIdx: ladState.stageIdx || 0,
+      streak: ladState.streak || 0,
+      mastered: !!ladState.mastered
+    };
+    const cur = next.stages[next.stageIdx];
+    if (!cur) return { state: next, outcome: 'none', message: '' };
+    const clean = cur.kind === 'combine' ? (accPct >= 90 && wrongCount <= 2) : (accPct >= 92 && wrongCount <= 1);
+    if (!clean) {
+      const had = next.streak;
+      next.streak = 0;
+      return {
+        state: next,
+        outcome: 'reset',
+        message: had > 0
+          ? `🔄 今次準確率 ${accPct}%（錯 ${wrongCount}），連勝歸零重計（0/${cur.goal}）——穩住再練多一次！`
+          : `🔁 今次準確率 ${accPct}%（錯 ${wrongCount}），繼續循環【${cur.label}】直到順暢！`
+      };
+    }
+    next.streak++;
+    if (next.streak < cur.goal) {
+      return {
+        state: next,
+        outcome: 'streak',
+        message: `⭐ 達標！（${next.streak}/${cur.goal} 連勝 · ${accPct}%），保持手感再彈 ${cur.goal - next.streak} 次就過關！`
+      };
+    }
+    if (next.stageIdx + 1 < next.stages.length) {
+      next.stageIdx++;
+      next.streak = 0;
+      const ns = next.stages[next.stageIdx];
+      return {
+        state: next,
+        outcome: 'stage_up',
+        message: `🎉 過關！自動推進至下一關【${ns.label}】（需連勝 ${ns.goal} 次）！`
+      };
+    }
+    next.mastered = true;
+    return {
+      state: next,
+      outcome: 'mastered',
+      message: `🏆 全曲自動組塊闖關全部通關！肌肉記憶已經穩固建立！`
+    };
+  }
+
+  function currentChunkList() {
+    const maxB = (S.arr && S.arr.totalBars) || 1;
+    const secs = (S.arr && S.arr.sections) || [];
+    return buildChunkGroups(maxB, st.chunkSize, secs);
+  }
+
+  function currentActiveBar1() {
+    if (st.mode === 'wait' && st.steps[st.stepIdx]) return st.steps[st.stepIdx].bar + 1;
+    if (S.arr) {
+      const q = toScoreQ(curQ());
+      return Math.max(1, Math.min(S.arr.totalBars || 1, Math.floor(q / (S.arr.B || 4) + EPS) + 1));
+    }
+    return 1;
+  }
+
+  function findChunkForBar1(bar1) {
+    const chunks = currentChunkList();
+    let idx = chunks.findIndex(c => bar1 >= c.barA && bar1 <= c.barB);
+    if (idx < 0) idx = 0;
+    return { chunks, idx, chunk: chunks[idx] || { barA: 1, barB: Math.min(4, (S.arr && S.arr.totalBars) || 1), label: 'm1–4' } };
+  }
+
+  function getLoopBarRange() {
+    if (!st.active || !st.loopOn || !S.arr) return null;
+    const maxB = Math.max(1, S.arr.totalBars || 1);
+    const a = Math.max(0, Math.min(maxB - 1, (st.loopA || 1) - 1));
+    let b = Math.max(a, Math.min(maxB - 1, (st.loopB || maxB) - 1));
+    if (st.seamNote && b + 1 < maxB) b = b + 1;
+    return [a, b];
+  }
+
+  function applyLoopRange(barA, barB, opts = {}) {
+    if (!S.arr) return;
+    const maxB = S.arr.totalBars || 1;
+    st.loopA = Math.max(1, Math.min(maxB, Math.round(barA)));
+    st.loopB = Math.max(st.loopA, Math.min(maxB, Math.round(barB)));
+    st.loopOn = opts.loopOn != null ? !!opts.loopOn : true;
+    if ($p('prLoopOn')) $p('prLoopOn').checked = st.loopOn;
+    if ($p('prLoopA')) $p('prLoopA').value = st.loopA;
+    if ($p('prLoopB')) $p('prLoopB').value = st.loopB;
+    dismissCopilotToast();
+
+    const wasRunning = st.running;
+    stopRun(true);
+    st.noteMarks.clear();
+    st.stepIdx = 0;
+    st.hitInStep.clear();
+    st.passHit = 0; st.passWrong = 0;
+    st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = 0;
+    rebuildTargets();
+    paintScoreMarks();
+    syncLadderUI();
+    syncFloatDockUI();
+    if (typeof window.ensureSystemView === 'function') {
+      window.ensureSystemView(st.loopA - 1, { force: true, loopRange: getLoopBarRange() });
+    }
+    if (opts.autoStart || wasRunning) {
+      startRun();
+    }
+  }
+
+  function initChunkLadder(activateNow) {
+    if (!S.arr) return;
+    const maxB = S.arr.totalBars || 1;
+    const secs = (S.arr && S.arr.sections) || [];
+    st.ladder.stages = buildChunkLadder(maxB, st.chunkSize, secs);
+    st.ladder.stageIdx = 0;
+    st.ladder.streak = 0;
+    st.ladder.mastered = false;
+    if (activateNow && st.ladder.stages.length) {
+      const s0 = st.ladder.stages[0];
+      applyLoopRange(s0.barA, s0.barB, { loopOn: true, autoStart: st.running });
+    } else {
+      syncLadderUI();
+      syncFloatDockUI();
+    }
+  }
+
+  function syncLadderUI() {
+    const row = $p('prLadderRow');
+    if (!row) return;
+    const show = st.active && st.chunkCtrl === 'ladder' && st.ladder.stages.length > 0;
+    row.hidden = !show;
+    if (!show) return;
+    const stHost = $p('prLadderStages');
+    const starHost = $p('prLadderStars');
+    const goalHost = $p('prLadderGoal');
+    const cur = st.ladder.stages[st.ladder.stageIdx] || st.ladder.stages[0];
+    if (stHost) {
+      stHost.innerHTML = st.ladder.stages.map((sg, idx) => {
+        const cls = (idx < st.ladder.stageIdx || st.ladder.mastered) ? 'done' : (idx === st.ladder.stageIdx ? 'cur' : '');
+        return `<button type="button" class="pr-lstage ${cls} ${sg.kind === 'combine' ? 'combine' : ''}" data-lidx="${idx}">${idx < st.ladder.stageIdx || st.ladder.mastered ? '✓ ' : ''}${esc(sg.label)}</button>`;
+      }).join('');
+      stHost.querySelectorAll('.pr-lstage').forEach(btn => {
+        btn.onclick = () => {
+          const i = +btn.dataset.lidx;
+          if (!st.ladder.stages[i]) return;
+          st.ladder.stageIdx = i;
+          st.ladder.streak = 0;
+          st.ladder.mastered = false;
+          const sg = st.ladder.stages[i];
+          applyLoopRange(sg.barA, sg.barB, { loopOn: true, autoStart: st.running });
+        };
+      });
+    }
+    if (starHost && cur) {
+      starHost.innerHTML = Array.from({ length: cur.goal }, (_, i) => `<span class="${st.ladder.streak > i || st.ladder.mastered ? 'lit' : ''}">★</span>`).join('');
+    }
+    if (goalHost && cur) {
+      const seamTxt = (st.seamNote && cur.barB < ((S.arr && S.arr.totalBars) || 1)) ? `＋m${cur.barB + 1}首音` : '';
+      goalHost.textContent = st.ladder.mastered
+        ? '🏆 全曲闖關完成！'
+        : `目前關卡：${cur.label}${seamTxt}（連對 ${st.ladder.streak}/${cur.goal} 次自動晉級）`;
+    }
+  }
+
+  function buildFloatingQuickUI() {
+    if (!$p('prFloatDock')) {
+      const dock = document.createElement('div');
+      dock.id = 'prFloatDock';
+      dock.className = 'pr-float-dock';
+      dock.innerHTML = `
+        <span class="pr-fl-badge" id="prFlBadge">📖 全曲</span>
+        <button type="button" class="pr-fl-btn" id="prFlReplay" title="立即由目前段落開頭重彈（或按電鋼琴最底鍵 A0）">↺ 重彈</button>
+        <button type="button" class="pr-fl-btn" id="prFlToggleLoop" title="一鍵鎖定／解鎖目前組塊循環練習（或按電鋼琴 B0）">🔁 循環本段</button>
+        <button type="button" class="pr-fl-btn" id="prFlNextChunk" title="跳去下一組 4 小節並循環（例 1–4 → 5–8）">⏭ 下段</button>
+        <button type="button" class="pr-fl-btn" id="prFlCombine" title="合併上一段一齊循環串連肌肉記憶（例 5–8 → 1–8）">🔗 合併上段</button>
+        <button type="button" class="pr-fl-btn" id="prFlVoice" title="一鍵開關廣東話老師語音旁白">👩‍🏫 老師聲</button>
+      `;
+      document.body.appendChild(dock);
+
+      $p('prFlReplay').onclick = () => quickReplayCurrentChunk();
+      $p('prFlToggleLoop').onclick = () => quickToggleCurrentChunkLoop();
+      $p('prFlNextChunk').onclick = () => quickJumpNextChunk();
+      $p('prFlCombine').onclick = () => quickCombinePrevChunk();
+      $p('prFlVoice').onclick = () => { if (window.VoiceCoach) VoiceCoach.toggleMute(); };
+    }
+    if (!$p('prCopilotToast')) {
+      const toast = document.createElement('div');
+      toast.id = 'prCopilotToast';
+      toast.className = 'pr-copilot-toast';
+      toast.hidden = true;
+      toast.innerHTML = `
+        <span class="pr-cp-msg" id="prCopilotMsg"></span>
+        <button type="button" class="pr-cp-yes" id="prCopilotAccept">🔁 循環重練</button>
+        <button type="button" class="pr-cp-no" id="prCopilotDismiss">✕ 繼續</button>
+      `;
+      document.body.appendChild(toast);
+
+      $p('prCopilotAccept').onclick = () => acceptCopilotSuggestion();
+      $p('prCopilotDismiss').onclick = () => dismissCopilotToast();
+    }
+  }
+
+  function syncFloatDockUI() {
+    const badge = $p('prFlBadge');
+    const tog = $p('prFlToggleLoop');
+    const nxt = $p('prFlNextChunk');
+    const comb = $p('prFlCombine');
+    if (!badge || !S.arr) return;
+    const maxB = S.arr.totalBars || 1;
+    const [bA, bB] = rangeBars();
+    const seamTxt = (st.loopOn && st.seamNote && bB < maxB) ? `+m${bB + 1}①` : '';
+    if (st.chunkCtrl === 'ladder' && st.ladder.stages.length) {
+      const cur = st.ladder.stages[st.ladder.stageIdx] || st.ladder.stages[0];
+      badge.textContent = `🤖 ${cur.label}${seamTxt} ★${st.ladder.streak}/${cur.goal}`;
+    } else if (st.loopOn) {
+      badge.textContent = `🔁 m${bA}–${bB}${seamTxt}`;
+    } else {
+      const { chunk } = findChunkForBar1(currentActiveBar1());
+      badge.textContent = `📖 m${chunk.barA}–${chunk.barB}`;
+    }
+    if (tog) {
+      tog.classList.toggle('on', st.loopOn);
+      tog.textContent = st.loopOn ? '🔓 解鎖循環' : '🔁 循環本段';
+    }
+    if (nxt) nxt.disabled = st.loopOn && bB >= maxB;
+    if (comb) comb.disabled = !st.loopOn || bA <= 1;
+  }
+
+  function quickReplayCurrentChunk() {
+    if (!st.active || !S.arr) return;
+    if (st.loopOn) {
+      applyLoopRange(st.loopA, st.loopB, { loopOn: true, autoStart: true });
+      setFeedback(`↺ 重彈第 ${st.loopA}–${st.loopB} 小節`, 'info');
+      if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('replay', { barA: st.loopA, barB: st.loopB }), { level: 'cue' });
+    } else {
+      const { chunk } = findChunkForBar1(currentActiveBar1());
+      const q0 = (chunk.barA - 1) * S.arr.B;
+      if (st.mode === 'wait') {
+        const idx = st.steps.findIndex(s => s.q >= q0 - 0.02);
+        if (idx >= 0) enterWaitStep(idx, true);
+      } else {
+        seekQ(toPlayQ(q0));
+      }
+      if (typeof window.ensureSystemView === 'function') {
+        window.ensureSystemView(chunk.barA - 1, { force: true, loopRange: [chunk.barA - 1, chunk.barB - 1] });
+      }
+      setFeedback(`↺ 跳回本段第 ${chunk.barA} 小節重彈`, 'info');
+      if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('replay', { barA: chunk.barA, barB: chunk.barB }), { level: 'cue' });
+    }
+  }
+
+  function quickToggleCurrentChunkLoop() {
+    if (!st.active || !S.arr) return;
+    if (st.loopOn) {
+      const curB1 = currentActiveBar1();
+      st.loopOn = false;
+      if ($p('prLoopOn')) $p('prLoopOn').checked = false;
+      if (st.chunkCtrl === 'ladder') {
+        st.chunkCtrl = 'manual';
+        if ($p('prChunkCtrl')) $p('prChunkCtrl').value = 'manual';
+        syncLadderUI();
+      }
+      const qKeep = (curB1 - 1) * S.arr.B;
+      rebuildTargets(qKeep);
+      paintScoreMarks();
+      syncFloatDockUI();
+      setFeedback('🔓 已解鎖循環，恢復全曲順彈', 'info');
+      if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('loop_off'), { level: 'cue' });
+    } else {
+      const { chunk } = findChunkForBar1(currentActiveBar1());
+      applyLoopRange(chunk.barA, chunk.barB, { loopOn: true, autoStart: true });
+      setFeedback(`🔁 已鎖定循環第 ${chunk.barA}–${chunk.barB} 小節（前面小節保持鎖定可見）`, 'ok');
+      if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('loop_on', chunk), { level: 'cue' });
+    }
+  }
+
+  function quickJumpNextChunk() {
+    if (!st.active || !S.arr) return;
+    const chunks = currentChunkList();
+    if (!chunks.length) return;
+    const curEnd = st.loopOn ? st.loopB : findChunkForBar1(currentActiveBar1()).chunk.barB;
+    const nextCh = chunks.find(c => c.barA > curEnd) || chunks[chunks.length - 1];
+    applyLoopRange(nextCh.barA, nextCh.barB, { loopOn: true, autoStart: true });
+    setFeedback(`⏭ 已切入下一組循環：第 ${nextCh.barA}–${nextCh.barB} 小節`, 'ok');
+    if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('next_chunk', nextCh), { level: 'cue' });
+  }
+
+  function quickCombinePrevChunk() {
+    if (!st.active || !S.arr) return;
+    const chunks = currentChunkList();
+    const curA = st.loopOn ? st.loopA : findChunkForBar1(currentActiveBar1()).chunk.barA;
+    const curB = st.loopOn ? st.loopB : findChunkForBar1(currentActiveBar1()).chunk.barB;
+    const prevCh = chunks.filter(c => c.barB < curA).pop();
+    if (!prevCh) {
+      setFeedback('已經由第 1 小節開始，無需再向前合併', 'info');
+      return;
+    }
+    applyLoopRange(prevCh.barA, curB, { loopOn: true, autoStart: true });
+    setFeedback(`🔗 已合併串連：第 ${prevCh.barA}–${curB} 小節一齊循環強化肌肉記憶！`, 'ok');
+    if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('combine', { barA: prevCh.barA, barB: curB }), { level: 'cue' });
+  }
+
+  function showCopilotSuggestion(chunk, errCnt, stallCnt) {
+    if (st.chunkCtrl !== 'copilot' || st.loopOn || st.oneTakeExam) return;
+    dismissCopilotToast();
+    st.copilot.pending = chunk;
+    const toast = $p('prCopilotToast');
+    const msgEl = $p('prCopilotMsg');
+    const yesBtn = $p('prCopilotAccept');
+    if (!toast || !msgEl) return;
+    const reasons = [];
+    if (errCnt > 0) reasons.push(`${errCnt} 處錯音`);
+    if (stallCnt > 0) reasons.push(`${stallCnt} 次卡頓`);
+    msgEl.textContent = `💡 第 ${chunk.barA}–${chunk.barB} 節出現 ${reasons.join('、')}，要唔要即刻循環重練？`;
+    if (yesBtn) yesBtn.textContent = `🔁 循環 m${chunk.barA}–${chunk.barB}`;
+    toast.hidden = false;
+    if (window.VoiceCoach && st.mode === 'wait') {
+      VoiceCoach.speak(VoiceCoach.buildActionCue('copilot', chunk), { level: 'cue' });
+    }
+    st.copilot.dismissTimer = setTimeout(() => dismissCopilotToast(), 9500);
+  }
+
+  function acceptCopilotSuggestion() {
+    const ch = st.copilot.pending;
+    dismissCopilotToast();
+    if (!ch) return;
+    applyLoopRange(ch.barA, ch.barB, { loopOn: true, autoStart: true });
+    setFeedback(`🔁 已按副駕駛建議鎖定循環第 ${ch.barA}–${ch.barB} 小節！`, 'ok');
+    if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('replay', ch), { level: 'cue' });
+  }
+
+  function dismissCopilotToast() {
+    if (st.copilot.dismissTimer) { clearTimeout(st.copilot.dismissTimer); st.copilot.dismissTimer = null; }
+    st.copilot.pending = null;
+    const toast = $p('prCopilotToast');
+    if (toast) toast.hidden = true;
+  }
+
+  function copilotTrackProgress(bar1, hadErr, stallDetected) {
+    if (st.chunkCtrl !== 'copilot' || st.loopOn || !st.running || st.oneTakeExam) return;
+    const { chunks, idx } = findChunkForBar1(bar1);
+    if (st.copilot.curChunkIdx < 0) {
+      st.copilot.curChunkIdx = idx;
+      st.copilot.chunkErr = 0;
+      st.copilot.chunkStall = 0;
+    } else if (idx > st.copilot.curChunkIdx) {
+      const prevChunk = chunks[st.copilot.curChunkIdx];
+      if (prevChunk && (st.copilot.chunkErr >= 2 || st.copilot.chunkStall >= 2 || (st.copilot.chunkErr >= 1 && st.copilot.chunkStall >= 1))) {
+        showCopilotSuggestion(prevChunk, st.copilot.chunkErr, st.copilot.chunkStall);
+      }
+      st.copilot.curChunkIdx = idx;
+      st.copilot.chunkErr = 0;
+      st.copilot.chunkStall = 0;
+    } else if (idx < st.copilot.curChunkIdx) {
+      st.copilot.curChunkIdx = idx;
+      st.copilot.chunkErr = 0;
+      st.copilot.chunkStall = 0;
+    }
+    if (hadErr) st.copilot.chunkErr++;
+    if (stallDetected) st.copilot.chunkStall++;
+  }
+
+  function scoreUsesLowestKeys() {
+    if (!S.arr) return false;
+    const all = (S.arr.rh || []).concat(S.arr.lh || []);
+    return all.some(n => n.pitch <= 24);
+  }
+
   function rangeBars() {
     const maxB = (S.arr && S.arr.totalBars) || 1;
     if (st.loopOn) return [Math.max(1, st.loopA), Math.min(maxB, st.loopB)];
@@ -467,8 +1044,10 @@ window.Practice = (() => {
     clampLoopBars();
     const B = S.arr.B || 4;
     const [bA, bB] = rangeBars();
+    const maxB = (S.arr && S.arr.totalBars) || 1;
+    const hasSeam = !!(st.loopOn && st.seamNote && bB < maxB);
     const qMin = (bA - 1) * B - EPS;
-    const qMax = bB * B - EPS;
+    const qMax = hasSeam ? (bB * B + 0.12) : (bB * B - EPS);
 
     const { rh, lh } = getHandSourceLists();
     const wantRH = st.hand === 'both' || st.hand === 'rh';
@@ -573,9 +1152,18 @@ window.Practice = (() => {
 
     if (st.loopOn) {
       const [bA, bB] = rangeBars();
+      const seamEls = new Set();
+      if (st.seamNote) {
+        for (const tn of st.tempoNotes) {
+          if (tn.bar + 1 > bB) {
+            const se = st.svgByNoteId.get(tn.id);
+            if (se) for (const x of se) seamEls.add(x);
+          }
+        }
+      }
       for (const [bar, els] of st.svgByBar.entries()) {
         if (bar + 1 < bA || bar + 1 > bB) {
-          for (const el of els) el.classList.add('pr-loop-dim');
+          for (const el of els) if (!seamEls.has(el)) el.classList.add('pr-loop-dim');
         }
       }
     }
@@ -645,6 +1233,7 @@ window.Practice = (() => {
     for (const t of st.countInTimers) clearTimeout(t);
     st.countInTimers = [];
     st.countingIn = false;
+    if (st.countInSynth) { try { st.countInSynth.dispose(); } catch (e) {} st.countInSynth = null; }
     hideCountInBanner();
   }
 
@@ -667,8 +1256,16 @@ window.Practice = (() => {
     if (!st.steps.length) rebuildTargets();
     if (!st.steps.length) return;
 
+    if (window.VoiceCoach) VoiceCoach.unlock();
     st.running = true;
+    document.body.classList.add('pr-running');
+    st.copilot.curChunkIdx = -1;
+    st.copilot.chunkErr = 0;
+    st.copilot.chunkStall = 0;
+    st.copilot.stepEnteredAt = performance.now();
     updateStartBtn();
+    syncFloatDockUI();
+    if (typeof window.syncPureFloatDot === 'function') window.syncPureFloatDot();
     if (st.autoPure && typeof window.setPureMode === 'function') {
       st._pureByStart = true;
       window.setPureMode(true);
@@ -697,6 +1294,7 @@ window.Practice = (() => {
         st.noteMarks.delete(tn.id);
       }
       st.passHit = 0; st.passTotal = st.tempoNotes.length; st.passWrong = 0;
+      st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
       paintScoreMarks();
 
       if ($p('prMetro') && $p('prMetro').checked && !S.metronome) {
@@ -727,6 +1325,7 @@ window.Practice = (() => {
     const B = S.arr.B || 4;
     const beatMs = (60 / (S.arr.bpm * st.speed)) * 1000;
     const click = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }, volume: -6 }).toDestination();
+    st.countInSynth = click;
 
     for (let i = 0; i < B; i++) {
       const tid = setTimeout(() => {
@@ -739,6 +1338,7 @@ window.Practice = (() => {
     const endTid = setTimeout(() => {
       st.countingIn = false;
       hideCountInBanner();
+      if (st.countInSynth === click) st.countInSynth = null;
       try { click.dispose(); } catch (e) {}
       onDone();
     }, Math.round(B * beatMs));
@@ -749,13 +1349,25 @@ window.Practice = (() => {
     clearCountInTimers();
     clearAccompTimers();
     st.running = false;
-    if (S.playing) pause();
+    document.body.classList.remove('pr-running');
     updateStartBtn();
+    syncFloatDockUI();
+    if (typeof window.syncPureFloatDot === 'function') window.syncPureFloatDot();
+    if (S.playing) pause();
     if (!silent && st._pureByStart && typeof window.setPureMode === 'function') {
       st._pureByStart = false;
       window.setPureMode(false);
     }
-    if (!silent) setFeedback('已暫停陪練（按 Space 繼續）', 'info');
+    if (silent) {
+      if (window.VoiceCoach) VoiceCoach.stop(false);
+    } else {
+      setFeedback('已暫停陪練（按 Space 繼續）', 'info');
+      if (window.VoiceCoach && VoiceCoach.mode === 'coach' && st.passEvents.length >= 6) {
+        const diag = VoiceCoach.analyzePassForCoaching({ events: st.passEvents });
+        const tip = VoiceCoach.buildTechniqueTipHK(diag, { acc: Math.round((st.passHit / Math.max(1, st.passHit + st.passWrong)) * 100), speed: st.speed });
+        if (tip) VoiceCoach.speak(tip, { level: 'coach' });
+      }
+    }
   }
 
   function restartRun() {
@@ -791,9 +1403,18 @@ window.Practice = (() => {
     if (!cur) return;
 
     st.waitDisplayQ = cur.q;
+    const nowEws = performance.now();
+    const prevStep = idx > 0 ? st.steps[idx - 1] : null;
+    const dqStep = prevStep ? Math.max(0.5, effQ(cur.q) - effQ(prevStep.q)) : 1;
+    const expStepMs = dqStep * (60000 / Math.max(20, ((S.arr && S.arr.bpm) || 90) * (st.speed || 1)));
+    const dynStallMs = Math.max(3000, expStepMs * 2.15 + 750);
+    const stallFlag = !!(st.running && idx > 0 && st.copilot.stepEnteredAt > 0 && (nowEws - st.copilot.stepEnteredAt) > dynStallMs);
+    st.copilot.stepEnteredAt = nowEws;
+    copilotTrackProgress(cur.bar + 1, false, stallFlag);
     highlight(toPlayQ(cur.q));
     updateWaitPrompt();
     paintScoreMarks();
+    syncFloatDockUI();
 
     if (cur.targets.length) {
       const avgP = Math.round(cur.targets.reduce((a, t) => a + t.pitch, 0) / cur.targets.length);
@@ -864,9 +1485,11 @@ window.Practice = (() => {
     st.stats.loops++;
 
     let msg = `🎉 完成呢段！今次準確率 ${acc}%`;
+    let speedBumpedTo = null;
     if (st.loopOn && st.autoSpeed && acc >= 85 && st.speed < 1.25 - 1e-4) {
       const nextSpd = Math.min(1.25, Math.round((st.speed + 0.05) * 100) / 100);
       setPracticeSpeed(nextSpd);
+      speedBumpedTo = nextSpd;
       msg += ` → 自動遞增速至 ${Math.round(nextSpd * 100)}%！`;
     }
     setFeedback(msg, 'ok');
@@ -877,12 +1500,79 @@ window.Practice = (() => {
     st.lastPassSnapshot = passSnap;
     const shouldAutoReport = !!(window.Assess && st.autoReport && passSnap.events.length > 0);
 
-    if (st.loopOn) {
-      if (shouldAutoReport) {
+    if (st.loopOn && st.chunkCtrl === 'ladder' && st.ladder.stages.length && !st.oneTakeExam) {
+      const curLadStage = st.ladder.stages[st.ladder.stageIdx] || { barA: st.loopA, barB: st.loopB, goal: 3 };
+      const ladRes = advanceChunkLadderState(st.ladder, acc, st.passWrong);
+      st.ladder = ladRes.state;
+      setFeedback(ladRes.message, ladRes.outcome === 'reset' ? 'err' : 'ok');
+      if (window.VoiceCoach) {
+        const line = VoiceCoach.buildPassCoaching(passSnap, {
+          acc, speed: st.speed, loopOn: true,
+          barA: curLadStage.barA, barB: curLadStage.barB,
+          ladderOutcome: ladRes.outcome,
+          streak: st.ladder.streak,
+          goal: curLadStage.goal,
+          nextStage: st.ladder.stages[st.ladder.stageIdx]
+        });
+        if (line) VoiceCoach.speak(line, { level: 'cue' });
+      }
+      syncLadderUI();
+      syncFloatDockUI();
+      if (window.Assess && passSnap.events.length > 0) {
+        Assess.onPracticePassDone(passSnap, { autoOpen: false, fromLoop: true });
+      }
+      if (ladRes.outcome === 'mastered') {
         stopRun(true);
-        Assess.onPracticePassDone(passSnap, { autoOpen: true, fromLoop: true });
+        if (window.Assess && st.autoReport && passSnap.events.length > 0) {
+          Assess.onPracticePassDone(passSnap, { autoOpen: true, fromLoop: false });
+        }
         return;
       }
+      const nextStage = st.ladder.stages[st.ladder.stageIdx];
+      if (ladRes.outcome === 'stage_up' && nextStage) {
+        st.running = false;
+        const tid = setTimeout(() => {
+          if (!st.active) return;
+          applyLoopRange(nextStage.barA, nextStage.barB, { loopOn: true, autoStart: true });
+        }, (window.VoiceCoach && VoiceCoach.mode !== 'off') ? 1350 : 900);
+        st.accompTimers.push(tid);
+        return;
+      }
+      if (st.mode === 'wait') {
+        st.running = false;
+        const tid = setTimeout(() => {
+          if (!st.active) return;
+          st.running = true;
+          document.body.classList.add('pr-running');
+          st.noteMarks.clear();
+          st.passHit = 0; st.passWrong = 0;
+          st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
+          enterWaitStep(0, true);
+          updateStartBtn();
+        }, 650);
+        st.accompTimers.push(tid);
+      } else {
+        const [bA] = rangeBars();
+        const startQ = toPlayQ((bA - 1) * S.arr.B);
+        for (const tn of st.tempoNotes) { tn.status = 'pending'; tn.dtMs = null; st.noteMarks.delete(tn.id); }
+        st.passHit = 0; st.passWrong = 0;
+        st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
+        paintScoreMarks();
+        seekQ(startQ);
+      }
+      return;
+    }
+
+    if (st.loopOn) {
+      if (window.VoiceCoach) {
+        const [rbA, rbB] = rangeBars();
+        const line = VoiceCoach.buildPassCoaching(passSnap, {
+          acc, speed: st.speed, loopOn: true, barA: rbA, barB: rbB,
+          loops: st.stats.loops, speedBumpedTo
+        });
+        if (line) VoiceCoach.speak(line, { level: 'cue' });
+      }
+      // v68 修正：A-B 循環期間唔會強行叫停彈出報告（只喺背景同步數據俾「📊 練琴報告」隨時查看），讓循環同自動遞增速順暢運作！
       if (window.Assess && passSnap.events.length > 0) {
         Assess.onPracticePassDone(passSnap, { autoOpen: false, fromLoop: true });
       }
@@ -910,6 +1600,11 @@ window.Practice = (() => {
     } else {
       stopRun(true);
       setTargetPrompt(`🎉 練習完成！命中 ${st.stats.hit}、錯音 ${st.stats.wrong}、準確率 ${calcOverallAcc()}%`);
+      if (window.VoiceCoach) {
+        const [rbA, rbB] = rangeBars();
+        const line = VoiceCoach.buildPassCoaching(passSnap, { acc, speed: st.speed, loopOn: false, barA: rbA, barB: rbB });
+        if (line) VoiceCoach.speak(line, { level: 'cue' });
+      }
       const otMeta = st.oneTakeExam ? { ...st.oneTakeExam } : null;
       if (otMeta) {
         st.oneTakeExam = null;
@@ -955,8 +1650,9 @@ window.Practice = (() => {
       if (st.mode === 'wait' && st.steps.length) {
         const firstStep = st.steps[st.stepIdx] || st.steps[0];
         const hitsStart = firstStep && firstStep.targets.some(t => pitchMatches(pitch, t.pitch));
-        const lightBrush = (source === 'midi' && velocity < 0.14);
-        if (!hitsStart || lightBrush) {
+        // v68：只要準確彈中起音目標，即使極輕柔 pp 落鍵亦正常啟動；僅攔截極輕（<0.04）雜訊或非目標鍵誤揩
+        const tooFaint = (source === 'midi' && velocity < 0.04);
+        if (!hitsStart || tooFaint) {
           markKeyVisual(pitch, '#facc15', 300);
           const want0 = firstStep ? firstStep.targets.map(t => noteName(t.pitch)).join(' + ') : '';
           setFeedback(`⏸ 未開始陪練（略過誤觸 ${noteName(pitch)}）：請彈起音 ${want0} 或撳「▶ 開始陪練」`, 'info');
@@ -969,6 +1665,7 @@ window.Practice = (() => {
       }
     }
     if (st.countingIn) return;
+    if (window.VoiceCoach) VoiceCoach.bargeIn();
 
     const now = performance.now();
     if (st.mode === 'wait') {
@@ -1309,7 +2006,8 @@ window.Practice = (() => {
         if (t.pitch === matchedTarget.pitch) st.noteMarks.set(t.id, st.stepHadErr ? 'fixed' : 'ok');
       }
       const evOk = { t: now, tOff: null, heldMs: null, mode: 'wait', bar: cur.bar, q: matchedTarget.q, hand: matchedTarget.hand, target: matchedTarget.pitch, targetId: matchedTarget.id, expectedVel: matchedTarget.vel, stacc: !!matchedTarget.stacc, orn: matchedTarget.orn || null, played: pitch, vel: velocity, ok: true, retry: st.stepHadErr, stepIdx: st.stepIdx, source };
-      st.eventLog.push(evOk); st.passEvents.push(evOk); st.activeHitEvents.set(pitch, evOk);
+      st.eventLog.push(evOk); if (st.eventLog.length > 4000) st.eventLog.splice(0, st.eventLog.length - 4000);
+      st.passEvents.push(evOk); if (source !== 'mic') st.activeHitEvents.set(pitch, evOk);
 
       const allDone = cur.targets.every(t => st.hitInStep.has(t.pitch));
       if (allDone) {
@@ -1361,6 +2059,7 @@ window.Practice = (() => {
     st.passWrong++;
     st.stats.streak = 0;
     recordBarError(cur.bar);
+    if (!isBackReplay) copilotTrackProgress(cur.bar + 1, true, false);
     markKeyVisual(pitch, isBackReplay ? '#f59e0b' : '#ef4444', 650);
 
     for (const t of cur.targets) {
@@ -1428,7 +2127,8 @@ window.Practice = (() => {
         setFeedback(`⏱ 拖拍 +${dtMs}ms（${noteName(best.pitch)} 遲咗少少）`, 'timing');
       }
       const evTOk = { t: now, tOff: null, heldMs: null, mode: 'tempo', bar: best.bar, q: best.q, hand: best.hand, target: best.pitch, targetId: best.id, expectedVel: best.vel, stacc: !!best.stacc, orn: best.orn || null, played: pitch, dtMs, vel: velocity, ok: true, source };
-      st.eventLog.push(evTOk); st.passEvents.push(evTOk); st.activeHitEvents.set(pitch, evTOk);
+      st.eventLog.push(evTOk); if (st.eventLog.length > 4000) st.eventLog.splice(0, st.eventLog.length - 4000);
+      st.passEvents.push(evTOk); if (source !== 'mic') st.activeHitEvents.set(pitch, evTOk);
       paintScoreMarks();
       return;
     }
@@ -1491,8 +2191,10 @@ window.Practice = (() => {
     }
 
     const [, bB] = rangeBars();
+    const maxB = (S.arr && S.arr.totalBars) || 1;
     const endQ = bB * S.arr.B;
-    const cutoff = st.loopOn ? (endQ - 0.03) : (endQ + 0.25);
+    const hasSeam = !!(st.loopOn && st.seamNote && bB < maxB);
+    const cutoff = st.loopOn ? (hasSeam ? endQ + 0.55 : endQ - 0.03) : (endQ + 0.25);
     if (qScore >= cutoff) {
       finishPass();
     }
@@ -1600,6 +2302,7 @@ window.Practice = (() => {
     const handTxt = st.hand === 'rh' ? ' · 只練右手' : st.hand === 'lh' ? ' · 只練左手' : '';
     const spdTxt = st.speed !== 1 ? ` · ${Math.round(st.speed * 100)}% 速度` : '';
     setFeedback(`🔥 集中重練薄弱段：第 ${st.loopA}${st.loopB > st.loopA ? '–' + st.loopB : ''} 小節${handTxt}${spdTxt}（循環已開啟）`, 'info');
+    if (window.VoiceCoach) VoiceCoach.speak(VoiceCoach.buildActionCue('weakest', { barA: st.loopA, barB: st.loopB }), { level: 'cue' });
   }
 
   function syncOneTakeUI() {
@@ -1775,6 +2478,9 @@ window.Practice = (() => {
 
   function handleMidiMessage(ev) {
     if (!st.active) return;
+    if (typeof window.hasOpenOverlay === 'function' && window.hasOpenOverlay()) return;
+    if (window.PianoGame && PianoGame.active) return;
+    if (window.Songcraft && Songcraft.isCapturingMIDI && Songcraft.isCapturingMIDI()) return;
     const d = ev.data;
     if (!d || d.length < 2) return;
     const status = d[0] & 0xf0;
@@ -1782,6 +2488,14 @@ window.Practice = (() => {
     const vel = d.length > 2 ? d[2] : 0;
 
     if (status === 0x90 && vel > 0) {
+      if (st.midiQuickCtrl && (pitch === 21 || pitch === 23) && !scoreUsesLowestKeys()) {
+        if (pitch === 21) { quickReplayCurrentChunk(); return; }
+        if (pitch === 23) {
+          if (st.copilot.pending) acceptCopilotSuggestion();
+          else quickToggleCurrentChunkLoop();
+          return;
+        }
+      }
       st.heldMidi.add(pitch);
       if (st.midiSound) {
         ensureSampler().then(() => {
@@ -1806,7 +2520,7 @@ window.Practice = (() => {
         const B = S.arr.B || 4;
         const barCur = Math.max(0, Math.min((S.arr.totalBars || 1) - 1, Math.floor(qCur / B + EPS)));
         const pe = { t: performance.now(), q: qCur, bar: barCur, val: vel, down };
-        st.pedalEvents.push(pe);
+        st.pedalEvents.push(pe); if (st.pedalEvents.length > 2000) st.pedalEvents.splice(0, st.pedalEvents.length - 2000);
         st.passPedalEvents.push(pe);
       } else {
         st.pedalDown = down;
@@ -1817,7 +2531,7 @@ window.Practice = (() => {
   /* ==================== 9. 電腦鍵盤輸入 ==================== */
   function onKey(e, isDown) {
     if (!st.active) return false;
-    if (document.querySelector('.modal:not([hidden])') || (typeof PlayMode !== 'undefined' && PlayMode.open)) return false;
+    if ((typeof window.hasOpenOverlay === 'function' && window.hasOpenOverlay()) || document.querySelector('.modal:not([hidden])') || (typeof PlayMode !== 'undefined' && PlayMode.open)) return false;
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
 
     if (isDown) {
@@ -2073,6 +2787,9 @@ window.Practice = (() => {
     paintScoreMarks();
     updateStatsUI();
     renderWeakBars();
+    if (st.chunkCtrl === 'ladder' && !st.ladder.stages.length) initChunkLadder(false);
+    syncLadderUI();
+    syncFloatDockUI();
     initMIDI();
     setTimeout(() => { try { sizeCanvas(); } catch (e) {} }, 60);
   }
@@ -2091,7 +2808,8 @@ window.Practice = (() => {
       st._pureByStart = false;
       window.setPureMode(false);
     }
-    document.body.classList.remove('practicing');
+    dismissCopilotToast();
+    document.body.classList.remove('practicing', 'pr-running');
     if ($p('practiceBar')) $p('practiceBar').hidden = true;
     if ($p('btnPractice')) $p('btnPractice').classList.remove('on');
     paintScoreMarks();
@@ -2159,6 +2877,8 @@ window.Practice = (() => {
     startOneTakeExam,
     setPracticeSpeed,
     syncSwingUI,
+    getLoopBarRange,
+    _v61Test: { buildChunkGroups, buildChunkLadder, advanceChunkLadderState },
     getSessionData() {
       const liveSnap = buildPassSnapshot(false);
       return {

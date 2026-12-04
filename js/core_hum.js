@@ -1,0 +1,218 @@
+/* Music Editor v69 哼歌轉旋律引擎（YIN 音高追蹤與校音） */
+/* ==HUM START== */
+/* 哼歌 / 唱歌 → 旋律：音高追蹤（YIN）、分音符、校音、貼音階、對齊拍子。純運算，唔掂 DOM，可以喺 Node 測試。 */
+const Hum = (() => {
+  const HOP_S = 0.01, WIN_S = 0.04, FMIN = 60, FMAX = 1100;
+  const median = a => { if(!a.length) return NaN; const s=[...a].sort((x,y)=>x-y); const m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+  const toMidi = f => 69 + 12*Math.log2(f/440);
+
+  /* ---------- 降採樣：整數倍抽樣 + 低通濾波（大約去到 16 kHz） ---------- */
+  function lowpass(M){ const N=M===1?1:8*M+1, fc=0.45/M, h=new Float32Array(N); let s=0;
+    for(let n=0;n<N;n++){ const x=n-(N-1)/2; const sinc=x===0?2*fc:Math.sin(2*Math.PI*fc*x)/(Math.PI*x); const w=0.54-0.46*Math.cos(2*Math.PI*n/(N-1||1)); h[n]=sinc*w; s+=h[n]; }
+    for(let n=0;n<N;n++) h[n]/=s; return h; }
+  function makeDecimator(sr){
+    const M=Math.max(1,Math.round(sr/16000)), h=lowpass(M), N=h.length; let buf=new Float32Array(0), pos=0; // pos = 下一個輸出對應嘅輸入位置（相對 buf）
+    return { M, sr:sr/M,
+      push(x){ // 回傳新嘅降採樣樣本
+        const nb=new Float32Array(buf.length+x.length); nb.set(buf); nb.set(x,buf.length); buf=nb;
+        const out=[]; while(pos+N<=buf.length){ let acc=0; for(let k=0;k<N;k++) acc+=buf[pos+k]*h[k]; out.push(acc); pos+=M; }
+        const drop=Math.max(0,pos-N); if(drop>4096){ buf=buf.slice(drop); pos-=drop; }
+        return Float32Array.from(out); } };
+  }
+  function decimate(x, sr){ const d=makeDecimator(sr); return {y:d.push(x), sr:d.sr}; }
+
+  /* ---------- YIN（de Cheveigné & Kawahara 2002）---------- */
+  function makeYin(sr){
+    const W=Math.round(WIN_S*sr), tMin=Math.max(2,Math.floor(sr/FMAX)), tMax=Math.ceil(sr/FMIN), need=W+tMax+2;
+    const d=new Float32Array(tMax+2);
+    function frame(x, off){
+      let e=0; for(let j=0;j<W;j++){ const v=x[off+j]; e+=v*v; } const rms=Math.sqrt(e/W);
+      if(rms<1e-4) return {f0:0, ap:1, rms};
+      for(let t=1;t<=tMax+1;t++){ let s=0; for(let j=0;j<W;j++){ const v=x[off+j]-x[off+j+t]; s+=v*v; } d[t]=s; }
+      // 累積平均正規化差異函數
+      let run=0; const c=new Float32Array(tMax+2); c[0]=1;
+      for(let t=1;t<=tMax+1;t++){ run+=d[t]; c[t]=run>0?d[t]*t/run:1; }
+      let tau=-1; for(let t=tMin;t<=tMax;t++){ if(c[t]<0.15){ while(t+1<=tMax && c[t+1]<c[t]) t++; tau=t; break; } }
+      if(tau<0){ let b=tMin; for(let t=tMin;t<=tMax;t++) if(c[t]<c[b]) b=t; tau=b; }
+      // 拋物線插值
+      let tf=tau; if(tau>1 && tau<=tMax){ const a=c[tau-1], b=c[tau], g=c[tau+1]; const den=a-2*b+g; if(den>0) tf=tau+0.5*(a-g)/den; }
+      return {f0:sr/tf, ap:c[tau], rms};
+    }
+    return {W, need, frame, hop:Math.round(HOP_S*sr), sr};
+  }
+  /* 整段分析：回傳每 10ms 一格嘅 {t, midi(冇聲 = NaN), ap, rms} */
+  function track(samples, sr, onProgress){
+    const {y, sr:sr2}=decimate(samples, sr); const Y=makeYin(sr2); const out=[];
+    const n=Math.max(0,Math.floor((y.length-Y.need)/Y.hop)+1);
+    for(let i=0;i<n;i++){ const off=i*Y.hop; const r=Y.frame(y,off);
+      out.push({t:(off+Y.W/2)/sr2, f0:r.f0, ap:r.ap, rms:r.rms});
+      if(onProgress && i%500===0) onProgress(i/n); }
+    return finishTrack(out);
+  }
+  /* 即時（錄音時）：一路餵樣本，一路出格 */
+  function liveTracker(sr){
+    const D=makeDecimator(sr); let Y=null, y=new Float32Array(0), base=0, next=0; const frames=[];
+    return { frames,
+      push(x){ const z=D.push(x); if(!Y) Y=makeYin(D.sr);
+        const ny=new Float32Array(y.length+z.length); ny.set(y); ny.set(z,y.length); y=ny;
+        const added=[];
+        while(next-base+Y.need<=y.length){ const r=Y.frame(y,next-base); const f={t:(next+Y.W/2)/D.sr, f0:r.f0, ap:r.ap, rms:r.rms};
+          f.midi = (r.ap<0.3 && r.rms>0.0015 && r.f0>FMIN && r.f0<FMAX) ? toMidi(r.f0) : NaN; frames.push(f); added.push(f); next+=Y.hop; }
+        const drop=next-base-1; if(drop>8192){ y=y.slice(drop); base+=drop; }
+        return added; } };
+  }
+  // 判斷有冇聲：週期性（ap 細）＋ 夠大聲（同背景噪音比）
+  function finishTrack(fr){
+    const rs=fr.map(f=>f.rms).sort((a,b)=>a-b); const noise=rs[Math.floor(rs.length*0.1)]||0, loud=rs[Math.floor(rs.length*0.95)]||0;
+    const thr=Math.max(noise*3, loud*0.06, 0.002);
+    for(const f of fr) f.midi=(f.ap<0.4 && f.rms>thr && f.f0>FMIN && f.f0<FMAX)?toMidi(f.f0):NaN;
+    // 八度錯誤：同前後明顯差 12 度嘅單格修正
+    for(let i=2;i<fr.length-2;i++){ const m=fr[i].midi; if(isNaN(m)) continue; const nb=[fr[i-2],fr[i-1],fr[i+1],fr[i+2]].map(f=>f.midi).filter(v=>!isNaN(v)); if(nb.length<3) continue;
+      const md=median(nb); if(Math.abs(m-md-12)<1.2) fr[i].midi=m-12; else if(Math.abs(m-md+12)<1.2) fr[i].midi=m+12; }
+    // 5 格中位數平滑
+    const sm=fr.map((f,i)=>{ if(isNaN(f.midi)) return NaN; const w=[]; for(let k=-2;k<=2;k++){ const g=fr[i+k]; if(g && !isNaN(g.midi)) w.push(g.midi); } return median(w); });
+    fr.forEach((f,i)=>f.ms=sm[i]);
+    // 「孤島」：一段 ≤ 6 格嘅音高同前後差好遠，而前後又係同一個音（例如節拍器嘀一聲、咳一聲）→ 當佢冇發生過
+    for(let i=1;i<fr.length;i++){
+      if(isNaN(fr[i].ms) || isNaN(fr[i-1].ms) || Math.abs(fr[i].ms-fr[i-1].ms)<2) continue;
+      let j=i; while(j<fr.length && !isNaN(fr[j].ms) && Math.abs(fr[j].ms-fr[i-1].ms)>=2 && j-i<=6) j++;
+      if(j<fr.length && j-i<=6 && !isNaN(fr[j].ms) && Math.abs(fr[j].ms-fr[i-1].ms)<1){
+        for(let k=i;k<j;k++){ fr[k].ms=fr[i-1].ms+(fr[j].ms-fr[i-1].ms)*(k-i+1)/(j-i+1); fr[k].island=true; } i=j; }
+    }
+    return {frames:fr, thr, hop:HOP_S};
+  }
+
+  // [a,b) 入面最長一段全部喺 0.8 半音範圍內嘅格（一樣長就揀後面嗰段 = 拉正咗嘅音）
+  function stableRun(fr, a, b){ let best={n:0,p:NaN}, i=a;
+    for(let j=a;j<b;j++){ while(i<j){ let mn=Infinity,mx=-Infinity; for(let q=i;q<=j;q++){ const m=fr[q].ms; if(m<mn) mn=m; if(m>mx) mx=m; } if(mx-mn<=0.8) break; i++; }
+      const n=j-i+1; if(n>=best.n){ best={n, a:i, b:j+1}; } }
+    if(best.n) best.p=median(fr.slice(best.a,best.b).map(f=>f.ms)); return best; }
+  /* ---------- 分音符 ---------- */
+  // 規則：一段連續有聲 = 一句；句入面音高持續偏離超過 0.6 半音（≥ 4 格）就斷開；
+  //       同一音高但音量突然低落再返上嚟（「嗯–嗯」）都斷開；短過 70ms 嘅碎片併入隔籬或者刪走。
+  function segment(tr, opts={}){
+    const fr=tr.frames, hop=tr.hop, MINF=opts.minFrames||7; const notes=[];
+    // 填補短嘅無聲位（子音、雜音），前後音高接近先填
+    const v=fr.map(f=>!isNaN(f.ms));
+    for(let i=0;i<fr.length;i++){ if(v[i]) continue; let j=i; while(j<fr.length && !v[j]) j++;
+      if(i>0 && j<fr.length && j-i<=3 && Math.abs(fr[i-1].ms-fr[j].ms)<1) for(let k=i;k<j;k++){ v[k]=true; fr[k].ms=(fr[i-1].ms+fr[j].ms)/2; fr[k].filled=true; }
+      i=j; }
+    // 音量包絡（平滑）
+    // 只計「有音高」嘅能量（rms × 週期性），節拍器漏音、敲擊聲唔會令佢跳
+    // 雜音格（冇音高但大聲，例如節拍器「嘀」、拍枱）唔當音量谷：用前後補返；真正嘅換氣 / 重新起音係音量跌落去
+    const e0=fr.map((f,i)=>{ if(f.island) return NaN;
+      if(f.filled || f.ap>0.5){ const nb=[]; for(let k=-6;k<=6;k++){ const g=fr[i+k]; if(g && k && !g.filled && g.ap<=0.5) nb.push(g.rms); } if(nb.length && f.rms>0.7*median(nb)) return NaN; }
+      return f.rms*Math.max(0,1-f.ap); });
+    for(let i=0;i<e0.length;i++) if(isNaN(e0[i])){ let j=i; while(j<e0.length && isNaN(e0[j])) j++; const a=i>0?e0[i-1]:(e0[j]||0), b=j<e0.length?e0[j]:a; for(let k=i;k<j;k++) e0[k]=a+(b-a)*(k-i+1)/(j-i+1); i=j; }
+    const env=e0.map((v,i)=>{ let s=0,c=0; for(let k=-2;k<=2;k++){ if(i+k>=0 && i+k<e0.length){ s+=e0[i+k]; c++; } } return s/c; });
+    let i=0;
+    while(i<fr.length){
+      if(!v[i]){ i++; continue; }
+      let j=i; while(j<fr.length && v[j]) j++;          // [i, j) 一句
+      // 喺呢句入面搵斷點
+      const cuts=[i], re=new Set(); let refStart=i, dev=0;
+      for(let k=i+1;k<j;k++){
+        const ref=median(fr.slice(Math.max(refStart, k-10), k).map(f=>f.ms));
+        if(Math.abs(fr[k].ms-ref)>0.6){ dev++; if(dev>=4){
+            // 再確認新位置自己穩定：由第一格偏離開始搵，滑緊過去嗰幾格（例如 64.7、66.3）唔計，搵到連續 ≥ 4 格穩定就喺嗰度斷
+            let st=k-dev+1; while(st<=k-3){ const seg=fr.slice(st,k+1).map(f=>f.ms); if(Math.max(...seg)-Math.min(...seg)<1.2) break; st++; }
+            if(st<=k-3){ cuts.push(st); refStart=st; dev=0; } } }
+        else dev=0;
+        // 同音重複：音量谷
+        const back=Math.max(i,k-12); let pk=0; for(let q=back;q<k;q++) pk=Math.max(pk,env[q]);
+        if(k-refStart>=MINF && k+6<j && env[k]<0.55*pk){ let up=0; for(let q=k+1;q<=Math.min(j-1,k+12);q++) up=Math.max(up,env[q]);
+          if(env[k]<0.5*Math.min(pk,up) && env[k]<=Math.min(env[k-1],env[k+1])){ cuts.push(k); re.add(k); refStart=k; dev=0; } }
+      }
+      cuts.push(j);
+      for(let c=0;c<cuts.length-1;c++){ const a=cuts[c], b=cuts[c+1]; if(b-a<1) continue;
+        const L=b-a, core=fr.slice(a+Math.floor(L*0.2), b-Math.floor(L*0.15)).map(f=>f.ms);
+        // 音高 = 最長嗰段「穩定」部份（±0.4 半音內）嘅中位數：起音衝高 / 滑上去嗰下唔計，拉正咗嗰段先算
+        const st=stableRun(fr, a, b); const p=st.n>=5 ? st.p : median(core.length>=3?core:fr.slice(a,b).map(f=>f.ms));
+        let lv=0; for(let q=a;q<b;q++) lv=Math.max(lv,env[q]);
+        notes.push({p, start:fr[a].t-hop/2, end:fr[b-1].t+hop/2, frames:L, level:lv, reattack:re.has(a), stable:st.n/L}); }
+      i=j;
+    }
+    // 碎片處理
+    const out=[];
+    for(const n of notes){
+      if(n.frames>=MINF){ out.push(n); continue; }
+      const prev=out[out.length-1];
+      if(prev && n.start-prev.end<0.03 && Math.abs(n.p-prev.p)<1.5){ prev.end=n.end; prev.frames+=n.frames; }
+      // 太短又併唔到：刪（多數係滑音或者雜音）
+    }
+    // 起音滑音 / 衝過龍：一粒好短嘅「音」緊貼住一粒長音（中間冇斷、冇重新起音、相差 3 個半音內）
+    //   → 其實係唱嗰粒長音時開頭衝上去 / 滑上去，再拉返正；併入長音，用長音嘅音高，起點用短音嘅起點。
+    //   收尾跌落嚟（句尾 droop）都一樣併返入前面嗰粒。
+    if(opts.scoop!==false) for(let k=0;k<out.length-1;k++){ const A=out[k], Bn=out[k+1], dA=A.end-A.start, dB=Bn.end-Bn.start;
+      if(Bn.start-A.end<0.035 && !Bn.reattack && Math.abs(A.p-Bn.p)<=3.2 && dA<=0.22 && dB>=Math.max(0.2, 2.2*dA)){
+        Bn.start=A.start; Bn.frames+=A.frames; Bn.reattack=A.reattack; Bn.level=Math.max(A.level,Bn.level); out.splice(k,1); k=Math.max(-1,k-2); } }
+    if(opts.scoop!==false) for(let k=1;k<out.length;k++){ const A=out[k-1], Bn=out[k], nx=out[k+1], dA=A.end-A.start, dB=Bn.end-Bn.start;
+      if(Bn.start-A.end<0.035 && !Bn.reattack && Math.abs(A.p-Bn.p)<=3.2 && dB<=0.16 && dA>=Math.max(0.25, 2.5*dB) && (!nx || nx.start-Bn.end>0.08) && Bn.p<A.p){
+        A.end=Bn.end; A.frames+=Bn.frames; out.splice(k,1); k--; } }
+    // 同一音高、中間冇空隙又冇音量谷 → 合併（分段時偶然斷開）
+    const merged=[];
+    for(const n of out){ const prev=merged[merged.length-1];
+      if(prev && n.start-prev.end<0.015 && Math.abs(n.p-prev.p)<0.35 && !n.reattack){ prev.end=n.end; prev.frames+=n.frames; prev.p=(prev.p*prev.frames+n.p*n.frames)/(prev.frames+n.frames); }
+      else merged.push(n); }
+    return merged;
+  }
+
+  /* ---------- 校音、調性、貼音階、八度、拍子 ---------- */
+  const SCALES={major:[0,2,4,5,7,9,11], minor:[0,2,3,5,7,8,10,11]};
+  // opts: {snap:true, octave:'auto'|整數, bpm, t0, grid(四分音符單位，0.5 = 八分), detectKey(fn)}
+  function finalize(raw, opts={}){
+    if(!raw.length) return {notes:[], tuning:0, key:null, octave:0};
+    // 整體走音：每粒音同最近半音嘅偏差，用圓形平均（避免 ±50 音分打交）
+    let sx=0, sy=0; for(const n of raw){ const w=n.end-n.start, d=n.p-Math.round(n.p); sx+=w*Math.cos(2*Math.PI*d); sy+=w*Math.sin(2*Math.PI*d); }
+    const tuning=Math.atan2(sy,sx)/(2*Math.PI);           // 半音（例如 -0.3 = 低咗 30 音分）
+    const ps=raw.map(n=>n.p-tuning);
+    let pitches=ps.map(Math.round);
+    let key=null;
+    if(opts.detectKey){ key=opts.detectKey(raw.map((n,i)=>({pitch:pitches[i], start:n.start, end:n.end, velocity:80})));
+      if(opts.snap!==false){ const tonic=key.tonic, sc=new Set(SCALES[key.mode].map(x=>(x+tonic)%12));
+        pitches=ps.map((p,i)=>{ let best=null; for(let q=Math.floor(p)-1;q<=Math.ceil(p)+1;q++) if(sc.has(((q%12)+12)%12) && (best==null || Math.abs(q-p)<Math.abs(best-p))) best=q;
+          return best!=null && Math.abs(best-p)<=0.75 ? best : Math.round(p); }); } }
+    // 八度：自動放喺 E4–D5 附近（男聲通常低一個八度）
+    let oct=0; if(opts.octave==='auto' || opts.octave==null){ const md=median(pitches); oct=12*Math.round((68-md)/12); } else oct=12*opts.octave;
+    const lv=raw.map(n=>n.level), lmax=Math.max(...lv)||1;
+    let notes=raw.map((n,i)=>({pitch:pitches[i]+oct, start:n.start, end:n.end, velocity:Math.round(60+35*Math.min(1,n.level/lmax)), hand:'r'}));
+    if(opts.bpm && opts.t0!=null){ notes=toGrid(notes, opts.bpm, opts.t0, opts.grid||0.5, opts.beats||4); }
+    return {notes, tuning, key, octave:oct/12};
+  }
+  // 已知速度（跟節拍器錄）：起音貼最近嘅格，收尾貼格，細空隙補返（唱歌多數係連住）
+  function toGrid(notes, bpm, t0, g, beats){
+    const spb=60/bpm; const out=[];
+    for(const n of notes){ const qs=(n.start-t0)/spb, qe=(n.end-t0)/spb; if(qe<=0) continue;
+      let s=Math.max(0,Math.round(qs/g)*g), e=Math.round(qe/g)*g; if(e<=s) e=s+g;
+      const prev=out[out.length-1];
+      if(prev && s<=prev.qs+1e-9){ // 同上一粒撞格：唔好刪，推去下一格（太短嘅碎音先刪）
+        if(n.end-n.start<0.07) continue; s=prev.qs+g; if(e<=s) e=s+g; }
+      if(prev && s<prev.qe) prev.qe=s;
+      out.push({...n, qs:s, qe:e}); }
+    for(let i=0;i<out.length-1;i++){ const a=out[i], b=out[i+1]; const gap=b.qs-a.qe;
+      if(gap>0 && gap<1 - 1e-9 && b.qs-a.qs<=4) a.qe=b.qs; }       // 少過一拍嘅空隙當連住唱
+    // qs / qe（四分音符）同 start / end（秒）都以「第一小節開頭」為 0
+    return out.map(n=>({...n, start:n.qs*spb, end:n.qe*spb}));
+  }
+
+  /* ---------- WAV ---------- */
+  function encodeWav(x, sr){
+    const buf=new ArrayBuffer(44+x.length*2), dv=new DataView(buf); const w=(o,s)=>{ for(let i=0;i<s.length;i++) dv.setUint8(o+i,s.charCodeAt(i)); };
+    w(0,'RIFF'); dv.setUint32(4,36+x.length*2,true); w(8,'WAVE'); w(12,'fmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+    dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true); w(36,'data'); dv.setUint32(40,x.length*2,true);
+    for(let i=0;i<x.length;i++){ const v=Math.max(-1,Math.min(1,x[i])); dv.setInt16(44+i*2, v<0?v*32768:v*32767, true); }
+    return buf;
+  }
+  /* ---------- 篩走雜音：太短、太細聲、音高唔穩、同前後離得好遠嘅「孤島」短音 ---------- */
+  // strength：0 = 關、1 = 標準、2 = 強
+  function clean(segs, strength){ if(!strength || !segs.length) return {notes:segs, removed:0};
+    const P=strength>=2?{minDur:0.13, lvl:0.3, iso:0.32, jump:5, stab:0.5}:{minDur:0.08, lvl:0.18, iso:0.22, jump:7, stab:0.4};
+    const lv=median(segs.map(n=>n.level))||0;
+    let out=segs.filter(n=>{ const d=n.end-n.start; if(d<P.minDur) return false; if(lv && n.level<P.lvl*lv && d<0.4) return false; if(n.stable!=null && n.stable<P.stab && d<0.25) return false; return true; });
+    const mid=x=>(x.start+x.end)/2;
+    out=out.filter((n,i,arr)=>{ const d=n.end-n.start; if(d>=P.iso) return true; const far=x=>!x || Math.abs(x.p-n.p)>=P.jump || Math.abs(mid(x)-mid(n))>1.2; return !(far(arr[i-1]) && far(arr[i+1])); });
+    return {notes:out, removed:segs.length-out.length}; }
+  return {track, liveTracker, segment, clean, finalize, toGrid, encodeWav, toMidi, median};
+})();
+if(typeof module!=='undefined') module.exports.Hum=Hum;
+/* ==HUM END== */

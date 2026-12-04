@@ -626,3 +626,96 @@ body.following:not(.pure-mode) .controls > .flbar{ display:flex !important; }
   .fl-hint{ margin-left:0; }
   .st-jp-line{ grid-template-columns:repeat(2, minmax(0, 1fr)); }
 }
+
+/* ==================== v65 琴架三種護眼紙色 ＋ 橫屏雙頁並排 ＋ 可拖動半頁分隔線 ==================== */
+.stand-ov.theme-sepia{
+  background:#e6dcc6;
+  color:#2b2116;
+}
+.stand-ov.theme-sepia .stand-sheet,
+.stand-ov.theme-sepia .stand-half-wrap,
+.stand-ov.theme-sepia .stand-page-wrap,
+.stand-ov.theme-sepia .stand-two-col{
+  background:#f6eedb;
+  color:#2b2116;
+  border-color:#d6c6a5;
+}
+.stand-ov.theme-sepia .stand-half-divider{
+  background:rgba(180,130,60,0.16);
+  border-color:#c9a870;
+  color:#5c4018;
+}
+.stand-ov.mode-two .stand-stage{
+  overflow:hidden;
+  padding:10px 14px;
+}
+.stand-two-wrap{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:14px;
+  height:100%;
+  min-height:0;
+}
+.stand-two-col{
+  background:#ffffff;
+  border-radius:10px;
+  border:1px solid #d5dde6;
+  padding:10px 12px;
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  box-shadow:0 4px 16px rgba(0,0,0,0.08);
+}
+.stand-ov.night .stand-two-col{
+  background:#121824;
+  border-color:#263244;
+  color:#e5edf7;
+}
+.stand-two-hdr{
+  font-size:11.5px;
+  font-weight:700;
+  color:#64748b;
+  border-bottom:1px dashed rgba(148,163,184,0.3);
+  padding-bottom:4px;
+  text-align:right;
+}
+.stand-two-empty{
+  margin:auto;
+  color:#94a3b8;
+  font-size:14px;
+  font-weight:600;
+}
+.stand-half-divider.draggable{
+  cursor:ns-resize;
+  touch-action:none;
+  user-select:none;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  padding:5px 12px;
+  transition:background .12s, border-color .12s;
+}
+.stand-half-divider.draggable:hover,
+.stand-half-divider.dragging{
+  background:rgba(31,181,143,0.22) !important;
+  border-color:#34d399 !important;
+}
+.stand-half-grip{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 10px;
+  border-radius:999px;
+  background:rgba(15,23,42,0.14);
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:0.04em;
+}
+.stand-ov.night .stand-half-grip{
+  background:rgba(255,255,255,0.12);
+  color:#a7f3d0;
+}
+@media (max-width:740px){
+  .stand-two-wrap{ grid-template-columns:1fr; overflow-y:auto; }
+}

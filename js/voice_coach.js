@@ -1,0 +1,510 @@
+/* ==================== v62 廣東話老師語音旁白陪練 (js/voice_coach.js) ====================
+   100% 離線免費（瀏覽器原生 Web Speech API zh-HK 廣東話神經語音），零外部依賴：
+   1. 四條黃金法則：
+      - 絕唔喺彈緊琴嗰陣出聲：一落鍵彈琴即時 bargeIn() 靜音讓路
+      - 簡短自然香港廣東話口語（1–3 秒講重點，唔長氣）
+      - 三檔模式：🔇 靜音 / 🗣️ 簡短指令 / 👩‍🏫 完整老師點評
+      - 同步浮動老師字幕條（戴住電鋼琴耳筒聽唔到平板喇叭都一眼睇清指示）
+   2. 智能技巧診斷（analyzePassForCoaching）：
+      - 精準找出最薄弱小節與左右手錯誤比例、跟拍搶拍／拖拍傾向、停頓卡頓位，自動組裝對症下藥嘅廣東話老師指導語
+   ======================================================================================== */
+window.VoiceCoach = (() => {
+  const $v = id => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  const STORE_MODE = 'os.prVoiceMode';
+  const STORE_URI  = 'os.prVoiceURI';
+  const STORE_RATE = 'os.prVoiceRate';
+
+  const st = {
+    mode: (() => {
+      try {
+        const v = localStorage.getItem(STORE_MODE);
+        return ['off', 'cue', 'coach'].includes(v) ? v : 'coach';
+      } catch (e) { return 'coach'; }
+    })(),
+    voiceURI: (() => { try { return localStorage.getItem(STORE_URI) || ''; } catch (e) { return ''; } })(),
+    rate: (() => {
+      try {
+        const v = parseFloat(localStorage.getItem(STORE_RATE) || '1.02');
+        return isFinite(v) ? clamp(v, 0.8, 1.3) : 1.02;
+      } catch (e) { return 1.02; }
+    })(),
+    lastNonOffMode: 'coach',
+    voices: [],
+    unlocked: false,
+    speaking: false,
+    lastSpokeText: '',
+    lastSpokeAt: 0,
+    captionTimer: null,
+    listeners: new Set()
+  };
+  if (st.mode !== 'off') st.lastNonOffMode = st.mode;
+
+  function hasSpeechAPI() {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  }
+
+  /* ==================== 一、香港廣東話語音自動優選 ==================== */
+  function scoreCantoneseVoice(v) {
+    if (!v) return -1;
+    const lang = String(v.lang || '').toLowerCase().replace('_', '-');
+    const name = String(v.name || '').toLowerCase();
+    let sc = 0;
+    if (lang === 'zh-hk' || lang.startsWith('yue')) sc += 100;
+    else if (name.includes('cantonese') || name.includes('hong kong') || name.includes('粵') || name.includes('廣東') || name.includes('香港')) sc += 95;
+    else if (lang === 'zh-tw') sc += 30;
+    else if (lang.startsWith('zh')) sc += 15;
+    else return -1;
+
+    // 優先自然神經語音（Windows Edge HiuGaai / HiuMaan / WanLung；Apple iPad/Mac Sinji / Siri / Enhanced）
+    if (/hiugaai|hiumaan|wanlung/.test(name)) sc += 35;
+    if (/natural|online|neural|enhanced|premium|siri/.test(name)) sc += 25;
+    if (/sinji|sin-ji/.test(name)) sc += 22;
+    if (v.localService) sc += 4;
+    return sc;
+  }
+
+  function refreshVoices() {
+    if (!hasSpeechAPI()) return [];
+    let list = [];
+    try { list = window.speechSynthesis.getVoices() || []; } catch (e) { list = []; }
+    const scored = list
+      .map(v => ({ v, score: scoreCantoneseVoice(v) }))
+      .filter(x => x.score >= 0)
+      .sort((a, b) => b.score - a.score || a.v.name.localeCompare(b.v.name));
+    st.voices = scored.map(x => x.v);
+    if (st.voiceURI && !st.voices.some(v => v.voiceURI === st.voiceURI)) {
+      st.voiceURI = '';
+    }
+    notifyListeners();
+    return st.voices;
+  }
+
+  function pickVoice() {
+    if (!st.voices.length) refreshVoices();
+    if (st.voiceURI) {
+      const hit = st.voices.find(v => v.voiceURI === st.voiceURI);
+      if (hit) return hit;
+    }
+    return st.voices[0] || null;
+  }
+
+  function isCantoneseVoice(v) {
+    if (!v) return false;
+    const lang = String(v.lang || '').toLowerCase().replace('_', '-');
+    const name = String(v.name || '').toLowerCase();
+    return lang === 'zh-hk' || lang.startsWith('yue') || /cantonese|hong kong|hiugaai|hiumaan|wanlung|sinji|粵|廣東|香港/.test(name);
+  }
+
+  if (hasSpeechAPI()) {
+    refreshVoices();
+    try { window.speechSynthesis.addEventListener('voiceschanged', refreshVoices); }
+    catch (e) { try { window.speechSynthesis.onvoiceschanged = refreshVoices; } catch (_) {} }
+  }
+
+  function unlock() {
+    if (st.unlocked || !hasSpeechAPI()) return;
+    st.unlocked = true;
+    try {
+      const u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      u.lang = 'zh-HK';
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  /* ==================== 二、浮動老師字幕條（靜默視覺同步） ==================== */
+  function ensureCaptionEl() {
+    if (typeof document === 'undefined' || !document.body) return null;
+    let el = $v('prVoiceCaption');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'prVoiceCaption';
+      el.className = 'pr-voice-caption';
+      el.hidden = true;
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function showCaption(text, durationMs = 4200) {
+    const el = ensureCaptionEl();
+    if (!el) return;
+    if (st.captionTimer) { clearTimeout(st.captionTimer); st.captionTimer = null; }
+    el.innerHTML = `<span class="pr-vc-ico">👩‍🏫</span><span class="pr-vc-txt">${String(text).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</span>`;
+    el.hidden = false;
+    st.captionTimer = setTimeout(() => { el.hidden = true; }, Math.max(1800, durationMs));
+  }
+
+  function hideCaption() {
+    if (st.captionTimer) { clearTimeout(st.captionTimer); st.captionTimer = null; }
+    const el = $v('prVoiceCaption');
+    if (el) el.hidden = true;
+  }
+
+  /* ==================== 三、核心發聲與即時讓路（Barge-In） ==================== */
+  let _pendingSpeakDone = null;
+  let _pendingSpeakTimer = null;
+
+  function _resolvePendingSpeak(cancelled) {
+    if (_pendingSpeakTimer) { clearTimeout(_pendingSpeakTimer); _pendingSpeakTimer = null; }
+    if (_pendingSpeakDone) {
+      const fn = _pendingSpeakDone;
+      _pendingSpeakDone = null;
+      try { fn({ cancelled: !!cancelled }); } catch (e) {}
+    }
+  }
+
+  function stop(clearCaptionNow = false) {
+    st.speaking = false;
+    if (hasSpeechAPI()) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    _resolvePendingSpeak(true);
+    if (clearCaptionNow) hideCaption();
+  }
+
+  function speakAsync(text, opts = {}) {
+    const clean = String(text || '').trim();
+    if (!clean) return Promise.resolve({ cancelled: false, spoken: false });
+    _resolvePendingSpeak(true);
+
+    const forceVoice = !!opts.force;
+    const silentMode = (!forceVoice && st.mode === 'off') || !hasSpeechAPI();
+    const estMs = Math.min(18000, Math.max(2400, Math.round(clean.length * (silentMode ? 110 : 210) / clamp(opts.rate || st.rate || 1.02, 0.8, 1.3))));
+    showCaption(clean, estMs + 800);
+
+    if (silentMode) {
+      return new Promise(resolve => {
+        _pendingSpeakDone = r => resolve({ ...r, spoken: false });
+        _pendingSpeakTimer = setTimeout(() => _resolvePendingSpeak(false), Math.min(4800, estMs));
+      });
+    }
+
+    return new Promise(resolve => {
+      _pendingSpeakDone = r => resolve({ ...r, spoken: true });
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        const v = pickVoice();
+        if (v) u.voice = v;
+        u.lang = (v && v.lang) ? v.lang : 'zh-HK';
+        u.rate = clamp(opts.rate || st.rate || 1.02, 0.8, 1.3);
+        u.pitch = 1.02;
+        u.volume = 0.94;
+        u.onstart = () => { st.speaking = true; };
+        u.onend = () => { st.speaking = false; _resolvePendingSpeak(false); };
+        u.onerror = () => { st.speaking = false; _resolvePendingSpeak(false); };
+        st.speaking = true;
+        // 安全超時：防止部分瀏覽器遺失 onend 導致課堂卡住
+        _pendingSpeakTimer = setTimeout(() => { st.speaking = false; _resolvePendingSpeak(false); }, estMs + 4500);
+        window.speechSynthesis.speak(u);
+      } catch (e) {
+        st.speaking = false;
+        _resolvePendingSpeak(false);
+      }
+    });
+  }
+
+  function bargeIn() {
+    // 黃金法則一：練琴者一落指彈琴，即時中斷老師講話，絕唔蓋過鋼琴聲！
+    if (st.speaking || (hasSpeechAPI() && window.speechSynthesis.speaking)) {
+      stop(true);
+    }
+  }
+
+  function speak(text, opts = {}) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const minLevel = opts.level || 'cue'; // 'cue' | 'coach'
+    if (!opts.force) {
+      if (st.mode === 'off') return false;
+      if (minLevel === 'coach' && st.mode !== 'coach') return false;
+    }
+
+    const now = Date.now();
+    if (!opts.force && clean === st.lastSpokeText && (now - st.lastSpokeAt) < 1600) return false;
+    st.lastSpokeText = clean;
+    st.lastSpokeAt = now;
+
+    const estMs = Math.min(7500, Math.max(2400, clean.length * 220));
+    showCaption(clean, estMs);
+
+    _resolvePendingSpeak(true);
+    if (!hasSpeechAPI()) return false;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      const v = pickVoice();
+      if (v) u.voice = v;
+      u.lang = (v && v.lang) ? v.lang : 'zh-HK';
+      u.rate = clamp(opts.rate || st.rate || 1.02, 0.8, 1.3);
+      u.pitch = 1.02;
+      u.volume = 0.92;
+      u.onstart = () => { st.speaking = true; };
+      u.onend = () => { st.speaking = false; };
+      u.onerror = () => { st.speaking = false; };
+      st.speaking = true;
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch (e) {
+      st.speaking = false;
+      return false;
+    }
+  }
+
+  /* ==================== 四、廣東話口語老師指令與技巧診斷引擎（純函數，可單測） ==================== */
+  function fmtRangeHK(barA, barB) {
+    const a = Math.max(1, Math.round(barA || 1));
+    const b = Math.max(a, Math.round(barB || a));
+    return a === b ? `第 ${a} 小節` : `第 ${a} 至 ${b} 小節`;
+  }
+
+  function analyzePassForCoaching(passSnap) {
+    const evs = (passSnap && Array.isArray(passSnap.events)) ? passSnap.events : [];
+    const barErrCount = new Map();
+    let rhErr = 0, lhErr = 0;
+    const timingDts = [];
+    let stalls = 0;
+    let lastT = null;
+    let lastQ = null;
+    const bpmEff = Math.max(20, ((passSnap && passSnap.bpm) || 90) * ((passSnap && passSnap.speed) || 1));
+    const msPerBeat = 60000 / bpmEff;
+
+    for (const ev of evs) {
+      if (!ev) continue;
+      if (ev.ok === false) {
+        const b1 = (typeof ev.bar === 'number' ? ev.bar : 0) + 1;
+        barErrCount.set(b1, (barErrCount.get(b1) || 0) + 1);
+        if (ev.hand === 'LH') lhErr++;
+        else if (ev.hand === 'RH') rhErr++;
+      } else if (ev.ok === true) {
+        if (typeof ev.dtMs === 'number' && isFinite(ev.dtMs)) timingDts.push(ev.dtMs);
+        if (ev.mode === 'wait' && typeof ev.t === 'number') {
+          if (lastT != null) {
+            const dq = (lastQ != null && typeof ev.q === 'number') ? Math.max(0.5, ev.q - lastQ) : 1;
+            const expMs = dq * msPerBeat;
+            const stallThr = Math.max(3000, expMs * 2.15 + 750);
+            if ((ev.t - lastT) > stallThr) stalls++;
+          }
+          lastT = ev.t;
+          if (typeof ev.q === 'number') lastQ = ev.q;
+        }
+      }
+    }
+
+    let weakBar = null, weakErrs = 0;
+    for (const [b1, cnt] of barErrCount.entries()) {
+      if (cnt > weakErrs) { weakErrs = cnt; weakBar = b1; }
+    }
+
+    const avgDtMs = timingDts.length >= 4
+      ? Math.round(timingDts.reduce((a, x) => a + x, 0) / timingDts.length)
+      : 0;
+    const timingTendency = avgDtMs <= -95 ? 'rush' : (avgDtMs >= 95 ? 'drag' : 'steady');
+
+    const dominantErrHand = (lhErr >= 2 && lhErr >= rhErr * 1.4) ? 'LH'
+      : (rhErr >= 2 && rhErr >= lhErr * 1.4) ? 'RH'
+      : (rhErr + lhErr > 0 ? 'both' : null);
+
+    return {
+      weakBar,
+      weakErrs,
+      rhErr,
+      lhErr,
+      dominantErrHand,
+      avgDtMs,
+      timingTendency,
+      stalls
+    };
+  }
+
+  function buildTechniqueTipHK(diag, ctx = {}) {
+    const tips = [];
+    const speedPct = Math.round((ctx.speed || 1) * 100);
+    const acc = typeof ctx.acc === 'number' ? ctx.acc : 100;
+
+    if (diag.weakBar && diag.weakErrs >= 2) {
+      if (diag.dominantErrHand === 'LH') {
+        tips.push(`第 ${diag.weakBar} 小節左手出錯最多，建議先單獨練順左手兩次再合手。`);
+      } else if (diag.dominantErrHand === 'RH') {
+        tips.push(`第 ${diag.weakBar} 小節右手有啲唔穩，睇定指法再慢少少彈。`);
+      } else {
+        tips.push(`第 ${diag.weakBar} 小節合手銜接有少少卡住，可以重點睇實嗰兩拍。`);
+      }
+    } else if (diag.timingTendency === 'rush') {
+      tips.push('整體有少少趕拍，放鬆膊頭跟實拍子機呼吸會更穩。');
+    } else if (diag.timingTendency === 'drag') {
+      tips.push(speedPct > 70
+        ? `節奏有啲慢半拍，可以試下調慢到 ${Math.max(55, speedPct - 10)}% 練順再加速。`
+        : '節奏略慢咗少少，雙眼可以提早半拍望定下一粒音。');
+    } else if (diag.stalls >= 2) {
+      tips.push('換小節位有啲停頓，記得提早半拍準備好下一組手位。');
+    } else if (acc < 75 && speedPct > 65) {
+      tips.push(`建議將速度放慢去 ${Math.max(55, speedPct - 15)}%，練到零錯再加速最有效。`);
+    }
+    return tips[0] || '';
+  }
+
+  function buildActionCue(kind, ctx = {}) {
+    const rng = fmtRangeHK(ctx.barA, ctx.barB);
+    const startBar = `第 ${Math.max(1, Math.round(ctx.barA || 1))} 小節`;
+    switch (kind) {
+      case 'replay':
+        return `好，返去${startBar}，重新彈多次。`;
+      case 'loop_on':
+        return `鎖定循環${rng}，練順為止。`;
+      case 'loop_off':
+        return '解鎖循環，順住成首繼續彈。';
+      case 'next_chunk':
+        return `去下一組，${rng}，準備好就開始。`;
+      case 'combine':
+        return `合併${rng}，將兩段連起嚟練。`;
+      case 'weakest':
+        return `集中重練${rng}，放慢少少彈穩佢。`;
+      case 'copilot':
+        return `${rng}有少少唔順，要返去循環可以按循環掣或者最底粒 B0 鍵。`;
+      case 'start_loop':
+        return `${rng}，準備好就可以開波。`;
+      default:
+        return '';
+    }
+  }
+
+  function buildPassCoaching(passSnap, ctx = {}, modeOpt) {
+    const mode = modeOpt || st.mode;
+    if (mode === 'off') return '';
+    const acc = typeof ctx.acc === 'number' ? Math.round(ctx.acc) : 100;
+    const rng = fmtRangeHK(ctx.barA, ctx.barB);
+    const diag = analyzePassForCoaching(passSnap);
+    const tip = (mode === 'coach') ? buildTechniqueTipHK(diag, { acc, speed: ctx.speed }) : '';
+
+    // 1. 自動組塊闖關模式
+    if (ctx.ladderOutcome) {
+      if (ctx.ladderOutcome === 'mastered') {
+        return '太犀利喇！全曲組塊闖關全部通關，隻手已經建立咗肌肉記憶！';
+      }
+      if (ctx.ladderOutcome === 'stage_up' && ctx.nextStage) {
+        const nr = fmtRangeHK(ctx.nextStage.barA, ctx.nextStage.barB);
+        return ctx.nextStage.kind === 'combine'
+          ? `過關！而家合併${nr}，順住連貫彈落去！`
+          : `過關！好順暢，而家落${nr}，準備好就開始。`;
+      }
+      if (ctx.ladderOutcome === 'streak') {
+        const left = Math.max(1, (ctx.goal || 3) - (ctx.streak || 1));
+        return `好呀！連對 ${ctx.streak} 次，再穩陣彈多 ${left} 次就過關！`;
+      }
+      // reset
+      const backBar = `第 ${Math.max(1, Math.round(ctx.barA || 1))} 小節`;
+      if (mode === 'coach' && tip) {
+        return `${tip} 我哋返去${backBar}再試一次。`;
+      }
+      return `唔緊要，返去${backBar}慢少少再試一次。`;
+    }
+
+    // 2. 一般 A-B 循環模式
+    if (ctx.loopOn) {
+      if (ctx.speedBumpedTo) {
+        return `彈得好順！準確率 ${acc}%，自動幫你提速去 ${Math.round(ctx.speedBumpedTo * 100)}% 再嚟！`;
+      }
+      if (acc >= 92) {
+        return (ctx.loops || 0) >= 3
+          ? `好熟手喇！準確率 ${acc}%，隨時可以按左下角跳去下一段。`
+          : `好順暢，準確率 ${acc}%，再練多一次鞏固手感！`;
+      }
+      const backBar = `第 ${Math.max(1, Math.round(ctx.barA || 1))} 小節`;
+      return (mode === 'coach' && tip)
+        ? `${tip} 返去${backBar}重彈一次。`
+        : `返去${backBar}，慢少少再彈一次。`;
+    }
+
+    // 3. 全曲完成總結
+    if (acc >= 92) {
+      return (mode === 'coach' && tip)
+        ? `完成喇！全曲準確率 ${acc}%，彈得好好。${tip}`
+        : `完成喇！全曲準確率 ${acc}%，表現好出色！`;
+    }
+    if (mode === 'coach' && tip) {
+      return `彈完喇，今次準確率 ${acc}%。${tip}`;
+    }
+    return `練習完成，今次準確率 ${acc}%，可以按重練薄弱小節再鞏固。`;
+  }
+
+  /* ==================== 五、設定變更與訂閱 ==================== */
+  function setMode(m) {
+    if (!['off', 'cue', 'coach'].includes(m)) return;
+    st.mode = m;
+    if (m !== 'off') st.lastNonOffMode = m;
+    try { localStorage.setItem(STORE_MODE, m); } catch (e) {}
+    if (m === 'off') stop(true);
+    notifyListeners();
+  }
+
+  function toggleMute() {
+    if (st.mode === 'off') {
+      setMode(st.lastNonOffMode || 'coach');
+      unlock();
+      speak('廣東話老師旁白已開啟。', { force: true, level: 'cue' });
+    } else {
+      setMode('off');
+    }
+    return st.mode;
+  }
+
+  function setVoiceURI(uri) {
+    st.voiceURI = String(uri || '');
+    try { localStorage.setItem(STORE_URI, st.voiceURI); } catch (e) {}
+    notifyListeners();
+  }
+
+  function setRate(r) {
+    st.rate = clamp(parseFloat(r) || 1.02, 0.8, 1.3);
+    try { localStorage.setItem(STORE_RATE, String(st.rate)); } catch (e) {}
+    notifyListeners();
+  }
+
+  function testVoice() {
+    unlock();
+    const v = pickVoice();
+    const sample = isCantoneseVoice(v)
+      ? '你好，我係你嘅廣東話鋼琴陪練老師。第 1 至 4 小節慢慢彈順，準備好就開始啦！'
+      : '你好，目前瀏覽器未偵測到香港廣東話語音，暫用中文語音提示。準備好就開始練琴啦！';
+    speak(sample, { force: true, level: 'cue' });
+    return { voice: v, isCantonese: isCantoneseVoice(v) };
+  }
+
+  function onChange(fn) {
+    if (typeof fn === 'function') st.listeners.add(fn);
+  }
+  function notifyListeners() {
+    for (const fn of st.listeners) { try { fn(); } catch (e) {} }
+  }
+
+  return {
+    get mode() { return st.mode; },
+    get rate() { return st.rate; },
+    get voiceURI() { return st.voiceURI; },
+    get voices() { return st.voices; },
+    hasSpeechAPI,
+    refreshVoices,
+    pickVoice,
+    isCantoneseVoice,
+    unlock,
+    speak,
+    speakAsync,
+    stop,
+    bargeIn,
+    setMode,
+    toggleMute,
+    setVoiceURI,
+    setRate,
+    testVoice,
+    onChange,
+    fmtRangeHK,
+    analyzePassForCoaching,
+    buildTechniqueTipHK,
+    buildActionCue,
+    buildPassCoaching
+  };
+})();

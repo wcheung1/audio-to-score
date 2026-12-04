@@ -69,16 +69,23 @@ window.CoachProfile = (() => {
     return '#f87171';
   }
 
-  /* ==================== 1. 本地儲存讀寫（特訓紀錄 & 衝刺日程） ==================== */
+  /* ==================== 1. 本地儲存讀寫（v69 IndexedDB 大容量儲存＋自動遷移） ==================== */
   function loadDrillLog() {
     try {
-      const arr = JSON.parse(localStorage.getItem(DRILL_LOG_KEY) || '[]');
+      const arr = window.AppStorage
+        ? AppStorage.getSync(DRILL_LOG_KEY, [])
+        : JSON.parse(localStorage.getItem(DRILL_LOG_KEY) || '[]');
       return Array.isArray(arr) ? arr : [];
     } catch (e) { return []; }
   }
 
   function saveDrillLog(arr) {
-    try { localStorage.setItem(DRILL_LOG_KEY, JSON.stringify((arr || []).slice(-300))); } catch (e) {}
+    const trimmed = (arr || []).slice(-1000);
+    if (window.AppStorage) {
+      AppStorage.set(DRILL_LOG_KEY, trimmed, { fallbackTransform: a => a.slice(-250) }).catch(() => {});
+      return;
+    }
+    try { localStorage.setItem(DRILL_LOG_KEY, JSON.stringify(trimmed.slice(-300))); } catch (e) {}
   }
 
   function recordDrillResult(rec) {
@@ -97,12 +104,18 @@ window.CoachProfile = (() => {
 
   function loadSprints() {
     try {
-      const obj = JSON.parse(localStorage.getItem(SPRINT_KEY) || '{}');
+      const obj = window.AppStorage
+        ? AppStorage.getSync(SPRINT_KEY, {})
+        : JSON.parse(localStorage.getItem(SPRINT_KEY) || '{}');
       return (obj && typeof obj === 'object') ? obj : {};
     } catch (e) { return {}; }
   }
 
   function saveSprints(obj) {
+    if (window.AppStorage) {
+      AppStorage.set(SPRINT_KEY, obj || {}).catch(() => {});
+      return;
+    }
     try { localStorage.setItem(SPRINT_KEY, JSON.stringify(obj || {})); } catch (e) {}
   }
 
@@ -412,15 +425,22 @@ window.CoachProfile = (() => {
   /* ==================== 4. 跨機完整 JSON 備份匯出／匯入 ==================== */
   function buildBackupBundle() {
     const safeGet = (k, def) => {
-      try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v != null ? v : def; } catch (e) { return def; }
+      try {
+        if (window.AppStorage) {
+          const v = AppStorage.getSync(k, null);
+          if (v != null) return v;
+        }
+        const v = JSON.parse(localStorage.getItem(k) || 'null');
+        return v != null ? v : def;
+      } catch (e) { return def; }
     };
     return {
       app: 'Music-Editor-Pianist-Profile',
-      version: 42,
+      version: 69,
       exportedAt: new Date().toISOString(),
-      history: safeGet(HIST_KEY, []),
-      drills: safeGet(DRILL_LOG_KEY, []),
-      sprints: safeGet(SPRINT_KEY, {}),
+      history: (window.Assess && Assess.getHistory) ? Assess.getHistory() : safeGet(HIST_KEY, []),
+      drills: loadDrillLog(),
+      sprints: loadSprints(),
       plans: safeGet(PLAN_KEY, {})
     };
   }
@@ -436,7 +456,9 @@ window.CoachProfile = (() => {
         if (item && item.id && !seen.has(item.id)) { curH.push(item); seen.add(item.id); addedHist++; }
       }
       curH.sort((a, b) => (a.ts || 0) - (b.ts || 0));
-      try { localStorage.setItem(HIST_KEY, JSON.stringify(curH.slice(-300))); } catch (e) {}
+      if (window.Assess && typeof Assess.saveHistory === 'function') Assess.saveHistory(curH);
+      else if (window.AppStorage) AppStorage.set(HIST_KEY, curH.slice(-2000)).catch(() => {});
+      else { try { localStorage.setItem(HIST_KEY, JSON.stringify(curH.slice(-300))); } catch (e) {} }
     }
 
     if (Array.isArray(bundle.drills)) {

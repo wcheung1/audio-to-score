@@ -1,0 +1,547 @@
+/* ==================== v66 考級／演出歌單 (Setlist) ＋ 多曲分頁 (Tabs) ＋ 原生 PDF 電子譜架 (css/setlist_pdf.css) ==================== */
+/* 頂部精簡多曲分頁列 */
+.sl-tabbar{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 10px;
+  background:#0f1722;
+  border-bottom:1px solid #223042;
+  overflow-x:auto;
+  flex-shrink:0;
+  min-height:34px;
+}
+.sl-tabbar[hidden]{ display:none !important; }
+body.pure-mode .sl-tabbar{ display:none !important; }
+.sl-tab{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 10px;
+  border-radius:8px;
+  border:1px solid #2a394d;
+  background:#172130;
+  color:#cbd5e1;
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+  max-width:210px;
+  transition:all .14s;
+}
+.sl-tab:hover{ background:#202f43; color:#fff; border-color:#3e5370; }
+.sl-tab.on{
+  background:linear-gradient(135deg,#1fb58f,#118569);
+  border-color:#34d399;
+  color:#04241b;
+  font-weight:800;
+}
+.sl-tab-lbl{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.sl-tab-x{
+  border:0;
+  background:transparent;
+  color:inherit;
+  opacity:.72;
+  cursor:pointer;
+  font-size:12px;
+  padding:0 2px;
+  line-height:1;
+}
+.sl-tab-x:hover{ opacity:1; }
+.sl-tab-add{
+  padding:4px 9px;
+  border-radius:8px;
+  border:1px dashed #38506c;
+  background:transparent;
+  color:#7ff0cf;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.sl-tab-add:hover{ background:rgba(31,181,143,.15); border-color:#34d399; }
+.sl-tab-sltag{
+  margin-left:auto;
+  font-size:11.5px;
+  color:#7dd3fc;
+  background:rgba(56,189,248,.14);
+  border:1px solid rgba(56,189,248,.35);
+  border-radius:999px;
+  padding:2px 9px;
+  white-space:nowrap;
+  cursor:pointer;
+}
+
+/* 歌單管理彈窗 (#slDlg) */
+#slDlg .sl-card{
+  width:min(1140px, 96vw);
+  max-height:92vh;
+  background:#121720;
+  color:#e8edf4;
+  border:1px solid #2b3546;
+  border-radius:14px;
+  padding:15px 18px 18px;
+  display:flex;
+  flex-direction:column;
+  gap:11px;
+  overflow:hidden;
+  box-shadow:0 24px 64px rgba(0,0,0,.64);
+}
+.sl-head{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  border-bottom:1px solid #242e3d;
+  padding-bottom:9px;
+}
+.sl-head h2{
+  margin:0;
+  font-size:18px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.sl-badge{
+  font-size:11px;
+  padding:2px 8px;
+  border-radius:999px;
+  background:rgba(31,181,143,.18);
+  border:1px solid rgba(52,211,153,.45);
+  color:#86efac;
+  font-weight:700;
+}
+.sl-stat{
+  font-size:12.5px;
+  color:#8fe9ce;
+  background:rgba(31,181,143,.1);
+  border:1px solid rgba(31,181,143,.25);
+  border-radius:8px;
+  padding:6px 11px;
+}
+.sl-body{
+  display:grid;
+  grid-template-columns:255px minmax(0, 1fr);
+  gap:12px;
+  min-height:0;
+  flex:1;
+  overflow:hidden;
+}
+.sl-left{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  background:#171e29;
+  border:1px solid #273244;
+  border-radius:11px;
+  padding:10px;
+  overflow-y:auto;
+}
+.sl-right{
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+  min-height:0;
+  overflow-y:auto;
+  padding-right:3px;
+}
+.sl-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 10px;
+  border-radius:8px;
+  border:1px solid #323f52;
+  background:#202937;
+  color:#e8edf4;
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.sl-btn:hover{ background:#2a3648; border-color:#495d79; }
+.sl-btn.primary{ background:#1fb58f; border-color:#29c79f; color:#04241b; }
+.sl-btn.primary:hover{ background:#29c79f; }
+.sl-btn.sky{ background:#0284c7; border-color:#38bdf8; color:#fff; }
+.sl-btn.warn{ background:#854d0e; border-color:#ca8a04; color:#fef9c3; }
+.sl-btn.danger{ background:#4c1d24; border-color:#9f1239; color:#fecdd3; }
+.sl-btn:disabled{ opacity:.42; pointer-events:none; }
+.sl-inp{
+  background:#0d1219;
+  border:1px solid #303c4e;
+  border-radius:6px;
+  padding:5px 8px;
+  color:#eef3f8;
+  font-size:12.5px;
+}
+.sl-list-item{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:6px;
+  padding:8px 9px;
+  border-radius:8px;
+  border:1px solid #263142;
+  background:#111721;
+  cursor:pointer;
+  font-size:13px;
+}
+.sl-list-item:hover{ border-color:#445873; }
+.sl-list-item.on{
+  border-color:#34d399;
+  background:rgba(16,185,129,.18);
+  color:#ecfdf5;
+  font-weight:700;
+}
+.sl-list-item.archived{ opacity:.66; border-style:dashed; }
+.sl-bar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:7px 9px;
+  align-items:center;
+  background:#171e29;
+  border:1px solid #273244;
+  border-radius:10px;
+  padding:8px 11px;
+}
+.sl-items{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.sl-song-row{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  padding:9px 11px;
+  border-radius:10px;
+  background:#171e29;
+  border:1px solid #293547;
+  transition:border-color .12s, background .12s;
+}
+.sl-song-row:hover{ border-color:#445a77; }
+.sl-song-row.pinned{ border-left:4px solid #f59e0b; }
+.sl-song-row.drag-over{ border-color:#38bdf8; background:#142538; }
+.sl-cover{
+  width:42px;
+  height:54px;
+  border-radius:5px;
+  border:1px solid #334155;
+  background:#0f141c;
+  object-fit:cover;
+  display:grid;
+  place-items:center;
+  font-size:20px;
+  flex-shrink:0;
+}
+.sl-song-meta{
+  flex:1;
+  min-width:190px;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+}
+.sl-song-meta b{ font-size:14px; color:#f8fafc; }
+.sl-song-meta small{ font-size:11.5px; color:#94a3b8; }
+.sl-tag-chip{
+  display:inline-block;
+  font-size:10.5px;
+  padding:1px 7px;
+  border-radius:999px;
+  background:rgba(56,189,248,.16);
+  color:#7dd3fc;
+  border:1px solid rgba(56,189,248,.35);
+  margin-right:4px;
+}
+.sl-bm-box{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  align-items:center;
+  background:#111720;
+  border:1px solid #263244;
+  border-radius:9px;
+  padding:7px 10px;
+  font-size:12px;
+}
+.sl-bm-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:3px 8px;
+  border-radius:999px;
+  background:#1c2738;
+  border:1px solid #364a64;
+  color:#e2e8f0;
+  font-size:11.5px;
+  cursor:pointer;
+}
+.sl-bm-chip:hover{ border-color:#34d399; color:#a7f3d0; }
+
+/* ==================== 原生 PDF 電子譜架全螢幕閱讀器 (#pdfReaderOverlay) ==================== */
+.sp-ov{
+  position:fixed;
+  inset:0;
+  z-index:130;
+  display:flex;
+  flex-direction:column;
+  background:#d9e0e8;
+  color:#111827;
+}
+.sp-ov[hidden]{ display:none !important; }
+.sp-ov.theme-sepia{ background:#e6dcc6; color:#2b2116; }
+.sp-ov.theme-night{ background:#0a0f17; color:#e5edf7; }
+.sp-bar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+  padding:7px 12px;
+  background:#121b28;
+  color:#e8f2f9;
+  border-bottom:1px solid #25364a;
+  flex-shrink:0;
+}
+.sp-title{
+  font-weight:800;
+  font-size:14px;
+  color:#7ff0cf;
+  max-width:210px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.sp-seg{
+  display:inline-flex;
+  background:#0a111a;
+  border:1px solid #273b50;
+  border-radius:8px;
+  overflow:hidden;
+}
+.sp-seg button{
+  border:0;
+  background:transparent;
+  color:#b6cbe0;
+  padding:5px 9px;
+  font-size:12px;
+  font-weight:700;
+  cursor:pointer;
+}
+.sp-seg button.on{
+  background:#1fb58f;
+  color:#04241b;
+}
+.sp-crop-panel{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+  padding:7px 12px;
+  background:#172231;
+  color:#e2e8f0;
+  border-bottom:1px solid #2b3e56;
+  font-size:12px;
+  flex-shrink:0;
+}
+.sp-crop-panel[hidden]{ display:none !important; }
+.sp-crop-panel label{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+.sp-crop-panel input[type="range"]{ width:72px; accent-color:#34d399; }
+.sp-status{
+  padding:4px 12px;
+  font-size:12px;
+  color:#7ff0cf;
+  background:#0d1622;
+  border-bottom:1px solid #1e2d3f;
+  flex-shrink:0;
+}
+.sp-status[hidden]{ display:none !important; }
+.sp-stage{
+  position:relative;
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  padding:12px 16px;
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+}
+.sp-single-wrap{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:14px;
+  width:100%;
+}
+.sp-two-wrap{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:14px;
+  width:min(1440px, 100%);
+  align-items:start;
+}
+.sp-pdf-page{
+  position:relative;
+  background:#ffffff;
+  border-radius:6px;
+  box-shadow:0 6px 24px rgba(0,0,0,.18);
+  overflow:hidden;
+  max-width:100%;
+  user-select:none;
+}
+.sp-pdf-page canvas{
+  display:block;
+  width:100%;
+  height:auto;
+}
+/* 三種護眼紙色套用於 PDF Canvas */
+.sp-ov.theme-sepia .sp-pdf-page{ background:#f6eedb; }
+.sp-ov.theme-sepia .sp-pdf-page canvas{ filter:sepia(0.32) brightness(0.97) contrast(1.02); }
+.sp-ov.theme-night .sp-pdf-page{ background:#121824; box-shadow:0 6px 24px rgba(0,0,0,.55); }
+.sp-ov.theme-night .sp-pdf-page canvas{ filter:invert(0.91) hue-rotate(180deg) contrast(1.06); }
+
+/* 半頁翻頁模式（含可拖分隔線） */
+.sp-half-wrap{
+  display:flex;
+  flex-direction:column;
+  width:min(980px, 100%);
+  height:100%;
+  min-height:420px;
+  gap:4px;
+}
+.sp-half-slot{
+  position:relative;
+  overflow:hidden;
+  border-radius:8px;
+  background:#fff;
+  box-shadow:0 4px 16px rgba(0,0,0,.12);
+}
+.sp-half-slot.preloaded{
+  outline:2px solid #34d399;
+}
+.sp-half-slot .sp-pdf-page{
+  box-shadow:none;
+  border-radius:0;
+  width:100%;
+}
+.sp-ov.theme-sepia .sp-half-slot{ background:#f6eedb; }
+.sp-ov.theme-night .sp-half-slot{ background:#121824; }
+
+/* 四頁縮圖總覽（重排與隱藏空白封面） */
+.sp-grid-wrap{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));
+  gap:14px;
+  width:min(1180px, 100%);
+  padding-bottom:24px;
+}
+.sp-thumb-card{
+  background:#182230;
+  color:#e2e8f0;
+  border:2px solid #2b3b50;
+  border-radius:10px;
+  padding:8px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.sp-thumb-card.is-hidden{
+  opacity:.5;
+  border-style:dashed;
+  border-color:#94a3b8;
+}
+.sp-thumb-card.cur-pg{
+  border-color:#34d399;
+}
+.sp-thumb-card canvas{
+  width:100%;
+  height:auto;
+  border-radius:5px;
+  background:#fff;
+  cursor:pointer;
+}
+.sp-thumb-acts{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:4px;
+  font-size:11.5px;
+}
+
+/* 紙面自訂跳轉膠囊 (Page Jump Buttons) */
+.sp-jump-pill{
+  position:absolute;
+  transform:translate(-50%, -50%);
+  z-index:32;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 10px;
+  border-radius:999px;
+  border:2px solid #fbbf24;
+  background:rgba(15,23,42,0.88);
+  color:#fef08a;
+  font-size:12px;
+  font-weight:800;
+  cursor:pointer;
+  box-shadow:0 4px 14px rgba(0,0,0,.38);
+  white-space:nowrap;
+}
+.sp-jump-pill:hover{
+  background:#1fb58f;
+  border-color:#34d399;
+  color:#04241b;
+  transform:translate(-50%, -50%) scale(1.05);
+}
+.sp-jump-del{
+  border:0;
+  background:rgba(239,68,68,.25);
+  color:#fecaca;
+  border-radius:50%;
+  width:16px;
+  height:16px;
+  font-size:10px;
+  line-height:16px;
+  text-align:center;
+  cursor:pointer;
+  padding:0;
+}
+.sp-ov.jump-placing .sp-pdf-page{
+  cursor:crosshair;
+  outline:2px dashed #fbbf24;
+}
+
+.sp-foot{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  padding:7px 14px;
+  background:#121b28;
+  color:#cbd5e1;
+  border-top:1px solid #25364a;
+  font-size:12.5px;
+  flex-shrink:0;
+}
+.st-setlist-nav{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 6px;
+  border-radius:9px;
+  background:rgba(31,181,143,.14);
+  border:1px solid rgba(52,211,153,.35);
+}
+@media (max-width:780px){
+  .sl-body{ grid-template-columns:1fr; overflow-y:auto; }
+  .sp-two-wrap{ grid-template-columns:1fr; }
+}
