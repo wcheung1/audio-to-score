@@ -390,14 +390,19 @@ window.DemoMixer = (() => {
     try { if (vocal.recProc) { vocal.recProc.onaudioprocess = null; vocal.recProc.disconnect(); } } catch (e) {}
     try { if (vocal.recSource) vocal.recSource.disconnect(); } catch (e) {}
     try { if (vocal.recSink) vocal.recSink.disconnect(); } catch (e) {}
-    try { if (vocal.recStream) vocal.recStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-    try { if (vocal.recCtx && vocal.recCtx.state !== 'closed') vocal.recCtx.close().catch(() => {}); } catch (e) {}
+    if (vocal.recHandle) {
+      try { vocal.recHandle.release(); } catch (e) {}
+      vocal.recHandle = null;
+    } else {
+      try { if (vocal.recStream) vocal.recStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { if (vocal.recCtx && vocal.recCtx.state !== 'closed') vocal.recCtx.close().catch(() => {}); } catch (e) {}
+      try { if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('playback'); } catch (e) {}
+    }
     vocal.recProc = null;
     vocal.recSource = null;
     vocal.recSink = null;
     vocal.recStream = null;
     vocal.recCtx = null;
-    try { if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('playback'); } catch (e) {}
   }
 
   function restoreRecButtonUI() {
@@ -424,10 +429,8 @@ window.DemoMixer = (() => {
       stopVocalRecord();
       return;
     }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      const hint = location.protocol === 'file:'
-        ? '你目前係直接雙擊 index.html（file://）開網頁，瀏覽器安全限制禁止開咪！請雙擊 1_Open_Web.bat 透過本機伺服器打開。'
-        : '此瀏覽器唔支援麥克風錄音（請用電腦 Chrome / Edge 或透過 https:// 網址開啟）。';
+    if (window.MicHelper && !MicHelper.isSupported()) {
+      const hint = MicHelper.unsupportedReason('Demo 清唱錄音');
       setStat('⚠ ' + hint);
       alert(hint);
       return;
@@ -443,44 +446,39 @@ window.DemoMixer = (() => {
 
     stopAll();
     syncStopVocal();
-    try { if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('play-and-record'); } catch (e) {}
+
+    // v88 修正 iPad Safari：必須喺用戶點擊手勢內優先開咪＋建 AudioContext，再載入鋼琴音源，防止手勢過期！
+    let micHandle = null;
+    try {
+      micHandle = await window.MicHelper.acquire({
+        owner: 'demo_mixer',
+        feature: 'Demo 清唱錄音',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: stopVocalRecord
+      });
+    } catch (err) {
+      vocal.phase = 'idle';
+      vocal.recording = false;
+      cleanupRecAudioGraph();
+      restoreRecButtonUI();
+      const msg = window.MicHelper ? MicHelper.formatError(err, 'Demo 清唱錄音') : ('未能開啟麥克風：' + (err && err.message ? err.message : String(err)));
+      setStat('❌ ' + msg.replace(/\n+/g, ' '));
+      alert(msg);
+      return;
+    }
+
     await AudioUnlock.start();
     await ensureSampler();
 
-    let stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-      });
-    } catch (e) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch (err) {
-        vocal.phase = 'idle';
-        vocal.recording = false;
-        cleanupRecAudioGraph();
-        restoreRecButtonUI();
-        const nm = (err && err.name) || '';
-        const msg = nm === 'NotAllowedError' || nm === 'PermissionDeniedError'
-          ? '咪高峰權限被拒絕：請喺瀏覽器網址列左邊撳鎖頭／咪圖示揀「允許麥克風」，再試一次。'
-          : nm === 'NotFoundError' || nm === 'DevicesNotFoundError'
-            ? '電腦搵唔到可用嘅咪高峰裝置：請確認耳筒咪或 USB 咪已經插好並喺 Windows 音效設定啟用。'
-            : nm === 'NotReadableError' || nm === 'TrackStartError'
-              ? '咪高峰正被其他程式（例如 Zoom / Teams / 系統錄音機）佔用緊，請先關閉該程式再試。'
-              : ('未能開啟麥克風：' + (err && err.message ? err.message : String(err)));
-        setStat('❌ ' + msg);
-        alert(msg);
-        return;
-      }
-    }
-
     if (vocal.phase !== 'arming' || !openFlag) {
-      try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { micHandle.release(); } catch (e) {}
       vocal.phase = 'idle';
       vocal.recording = false;
       restoreRecButtonUI();
       return;
     }
+    const stream = micHandle.stream;
 
     const B = S.arr.B || 4, maxBars = S.arr.totalBars || 1;
     const punchOn = !!($d('dmPunchOn') && $d('dmPunchOn').checked);
@@ -499,11 +497,11 @@ window.DemoMixer = (() => {
       try { if (S.arr) Tone.Transport.bpm.value = S.arr.bpm; } catch (e) {}
     }
 
-    // 建立獨立專用 Web AudioContext 並明確 resume()，100% 避開 Tone.js context 暫停／樣本率衝突
-    const AC = window.AudioContext || window.webkitAudioContext;
-    const recCtx = new AC();
-    try { if (recCtx.state !== 'running') await recCtx.resume(); } catch (e) {}
+    // 使用 MicHelper 喺手勢內建立好嘅獨立專用 AudioContext 並確認處於 running 狀態
+    const recCtx = micHandle.ctx;
+    try { if (recCtx && recCtx.state !== 'running') await recCtx.resume(); } catch (e) {}
 
+    vocal.recHandle = micHandle;
     vocal.recCtx = recCtx;
     vocal.recStream = stream;
     vocal.recSampleRate = recCtx.sampleRate || 44100;

@@ -353,22 +353,29 @@ window.Follower = (() => {
   /* ==================== 3. 咪高峰 4096-point FFT → 12 維 Chromagram ==================== */
   async function startMic() {
     if (st.micReady) return true;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setDiagHint('此瀏覽器唔支援咪高峰收音（可用電鋼琴 MIDI 或透過 1_Open_Web.bat 開啟）');
+    if (window.MicHelper && !MicHelper.isSupported()) {
+      setDiagHint(MicHelper.unsupportedReason('自動跟譜翻頁收音'));
       return false;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      const mh = await window.MicHelper.acquire({
+        owner: 'follower',
+        feature: '自動跟譜翻頁收音',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: stopMic
       });
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const stream = mh.stream;
+      const ctx = mh.ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 4096; // 規格要求：4096-point FFT
       analyser.smoothingTimeConstant = 0.2;
       src.connect(analyser);
+      mh.connectSilentSink(analyser);
 
+      st.micHandle = mh;
+      st.micSource = src;
       st.micStream = stream;
       st.micCtx = ctx;
       st.micAnalyser = analyser;
@@ -378,7 +385,8 @@ window.Follower = (() => {
       return true;
     } catch (err) {
       console.warn('Follower mic error:', err);
-      setDiagHint('咪高峰未授權或被佔用：' + (err.message || err));
+      const msg = window.MicHelper ? MicHelper.formatError(err, '自動跟譜翻頁收音') : ('咪高峰未授權或被佔用：' + (err.message || err));
+      setDiagHint(msg.replace(/\n+/g, ' '));
       return false;
     }
   }
@@ -386,13 +394,21 @@ window.Follower = (() => {
   function stopMic() {
     st.micReady = false;
     if (st.micTimer) { clearInterval(st.micTimer); st.micTimer = 0; }
-    if (st.micStream) {
-      try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    if (st.micSource) { try { st.micSource.disconnect(); } catch (e) {} st.micSource = null; }
+    if (st.micHandle) {
+      try { st.micHandle.release(); } catch (e) {}
+      st.micHandle = null;
       st.micStream = null;
-    }
-    if (st.micCtx) {
-      try { st.micCtx.close(); } catch (e) {}
       st.micCtx = null;
+    } else {
+      if (st.micStream) {
+        try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        st.micStream = null;
+      }
+      if (st.micCtx) {
+        try { st.micCtx.close(); } catch (e) {}
+        st.micCtx = null;
+      }
     }
     st.micAnalyser = null;
     st.micRms = 0;
@@ -417,6 +433,7 @@ window.Follower = (() => {
     }
 
     if (!st.micReady || !st.micAnalyser || !st.micCtx) return;
+    if (st.micCtx.state === 'suspended') { try { st.micCtx.resume().catch(() => {}); } catch (e) {} }
 
     const an = st.micAnalyser;
     const sr = st.micCtx.sampleRate;

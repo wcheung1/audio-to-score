@@ -387,8 +387,10 @@ window.LibSearch = (() => {
       stopHumQuery(true);
       return;
     }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert('此瀏覽器唔支援咪高峰（請經由 1_Open_Web.bat 本機網址開啟），亦可以直接撳下面迷你琴鍵或電鋼琴彈幾個音搜譜！');
+    if (window.MicHelper && !MicHelper.isSupported()) {
+      const msg = MicHelper.unsupportedReason('哼唱搜譜') + '（你亦可以直接撳下面迷你琴鍵或電鋼琴彈幾個音搜譜）';
+      setStatus('❌ ' + msg);
+      alert(msg);
       return;
     }
     if (typeof Hum === 'undefined' || !Hum.liveTracker) {
@@ -397,14 +399,20 @@ window.LibSearch = (() => {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      const mh = await window.MicHelper.acquire({
+        owner: 'lib_search',
+        feature: '哼唱搜譜',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: () => stopHumQuery(false)
       });
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const stream = mh.stream;
+      const ctx = mh.ctx;
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(2048, 1, 1);
 
+      st.humHandle = mh;
+      st.humSource = src;
       st.humStream = stream;
       st.humCtx = ctx;
       st.humNode = node;
@@ -425,23 +433,31 @@ window.LibSearch = (() => {
         try { st.humTracker.push(ch); } catch (e) {}
       };
       src.connect(node);
-      node.connect(ctx.destination);
+      mh.connectSilentSink(node);
 
       const btn = $l('lsHumBtn');
       if (btn) { btn.textContent = '■ 停止哼唱並搜尋'; btn.classList.add('on'); }
       setStatus('🎤 對住咪哼 5–10 粒音（例如「啦 啦 啦…」），哼完再撳一下即刻搜譜！');
     } catch (err) {
       stopHumQuery(false);
-      alert('開唔到咪高峰：' + (err.message || err));
+      const msg = window.MicHelper ? MicHelper.formatError(err, '哼唱搜譜') : ('開唔到咪高峰：' + (err.message || err));
+      setStatus('❌ ' + msg.replace(/\n+/g, ' '));
+      alert(msg);
     }
   }
 
   function stopHumQuery(doExtract) {
     const wasOn = st.humOn;
     st.humOn = false;
-    if (st.humNode) { try { st.humNode.disconnect(); } catch (e) {} st.humNode = null; }
-    if (st.humStream) { try { st.humStream.getTracks().forEach(t => t.stop()); } catch (e) {} st.humStream = null; }
-    if (st.humCtx) { try { st.humCtx.close(); } catch (e) {} st.humCtx = null; }
+    if (st.humNode) { try { st.humNode.onaudioprocess = null; st.humNode.disconnect(); } catch (e) {} st.humNode = null; }
+    if (st.humSource) { try { st.humSource.disconnect(); } catch (e) {} st.humSource = null; }
+    if (st.humHandle) {
+      try { st.humHandle.release(); } catch (e) {}
+      st.humHandle = null; st.humStream = null; st.humCtx = null;
+    } else {
+      if (st.humStream) { try { st.humStream.getTracks().forEach(t => t.stop()); } catch (e) {} st.humStream = null; }
+      if (st.humCtx) { try { st.humCtx.close(); } catch (e) {} st.humCtx = null; }
+    }
     if ($l('lsMicLvl')) $l('lsMicLvl').style.width = '0%';
     const btn = $l('lsHumBtn');
     if (btn) { btn.textContent = '🎤 對咪哼唱搜譜'; btn.classList.remove('on'); }

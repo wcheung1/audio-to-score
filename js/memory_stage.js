@@ -445,6 +445,31 @@ window.MemoryStage = (() => {
     return map;
   }
 
+  function isBlindBar(bar0) {
+    if (!st.active || !st.data || bar0 == null || bar0 < 0) return false;
+    if (st.clearedBars.has(bar0) || st.peekingBars.has(bar0)) return false;
+    return getBarVeilMap().get(bar0) === 'full';
+  }
+
+  // v87：辨識目前係咪「嚴格盲彈起音」階段（Stage 3 第 3 步全遮、Stage 4、Stage 5B 空降點，且非自由揀練）
+  // 慣性尾音滑行期間（未停手）一律免計錯；停手換氣後正式起手盲彈時，嚴格盲彈階段照計錯防亂試音！
+  function isStrictBlindStart() {
+    if (!st.active || !st.data || st.data.freePractice) return false;
+    const d = st.data;
+    if (d.stage === 4) return true;
+    if (d.stage === 5 && d.stage5Sub === 'drop') return true;
+    if (d.stage === 3) {
+      const rev = (st.reviewSession && st.reviewSession.stage === 3) ? st.reviewSession : null;
+      const fullFadeRev = d.stage3ReviewFullFade !== false;
+      const curCh = (d.chunks || [])[d.activeChunkIdx];
+      const curStep = rev
+        ? (fullFadeRev ? Math.min(2, rev.chunkHits.get(d.activeChunkIdx) || 0) : 2)
+        : Math.min(2, (curCh && curCh.s3Hits) || 0);
+      return curStep >= 2;
+    }
+    return false;
+  }
+
   function syncCurtains() {
     const svg = document.querySelector('#paper svg');
     if (!svg) return;
@@ -630,6 +655,28 @@ window.MemoryStage = (() => {
       const isFlash = d.metroStyle === 'flash';
       pMetro.classList.toggle('flash', isFlash);
       pMetro.textContent = isFlash ? '💡 閃光拍' : '🪵 木魚拍';
+    }
+    const isDemo = !!(window.Practice && Practice.demoPreview);
+    const pCal = $ms('msPureCal');
+    if (pCal) {
+      pCal.hidden = !isTempo;
+      pCal.textContent = (window.Practice && Practice.formatLatencyLabel) ? Practice.formatLatencyLabel(true) : '🎯 校準';
+    }
+    const pDemo = $ms('msPureDemo');
+    if (pDemo) {
+      pDemo.hidden = !isTempo;
+      pDemo.classList.toggle('on', isDemo);
+      pDemo.textContent = isDemo ? '■ 停示範' : '🎧 示範';
+    }
+    const barCal = $ms('msCalStageBtn');
+    if (barCal && window.Practice && Practice.formatLatencyLabel) {
+      barCal.classList.toggle('cal-ok', !!Practice.latencyCalibrated);
+      barCal.textContent = Practice.formatLatencyLabel(false);
+    }
+    const barDemo = $ms('msDemoStageBtn');
+    if (barDemo) {
+      barDemo.classList.toggle('demo-on', isDemo);
+      barDemo.textContent = isDemo ? '■ 停示範・開練' : '🎧 先聽示範跟拍';
     }
 
     const runBtn = $ms('msStageActionBtn');
@@ -1030,6 +1077,7 @@ window.MemoryStage = (() => {
   function applyStageConfiguration(stageNum, opts = {}) {
     if (!st.data || typeof S === 'undefined' || !S || !S.arr) return;
     clearTransitionTimer();
+    if (window.Practice && Practice.demoPreview && Practice.stopTempoDemo) Practice.stopTempoDemo({ silent: true });
     const sNum = clamp(Math.round(stageNum || 1), 1, 6);
     st.data.stage = sNum;
     if (sNum > st.data.highestStage) st.data.highestStage = sNum;
@@ -1073,7 +1121,7 @@ window.MemoryStage = (() => {
       prCfg = {
         mode: 'wait', hand: 'both', speed: 0.80, metroStyle: 'off',
         loopOn: true, loopA: ch.barA, loopB: ch.barB,
-        seamOn: true, oneTake: false, autoStart: !!opts.autoStart, keepVoice: !!opts.keepVoice
+        seamOn: true, oneTake: false, autoStart: !!opts.autoStart, keepVoice: !!opts.keepVoice, fromTransition: !!opts.fromTransition
       };
     } else if (sNum === 2) {
       // Stage 2：先試煉 A（無指法自由順彈・無拍子機）→ 過關先去試煉 B（睇譜加拍子機鎖節奏）
@@ -1122,7 +1170,7 @@ window.MemoryStage = (() => {
       prCfg = {
         mode: 'wait', hand: 'both', speed: 0.85, metroStyle: 'off',
         loopOn: true, loopA: ch.barA, loopB: ch.barB,
-        seamOn: true, oneTake: false, autoStart: !!opts.autoStart, keepVoice: !!opts.keepVoice
+        seamOn: true, oneTake: false, autoStart: !!opts.autoStart, keepVoice: !!opts.keepVoice, fromTransition: !!opts.fromTransition
       };
     } else if (sNum === 4) {
       // Stage 4：全曲全遮自由盲彈（無拍子機！試煉 A 合手全曲串連 ＋ 試煉 B 單左手全曲盲彈）
@@ -1168,7 +1216,7 @@ window.MemoryStage = (() => {
         prCfg = {
           mode: 'wait', hand: 'both', speed: 0.90, metroStyle: 'off',
           loopOn: true, loopA: dp.barA, loopB: dp.barB,
-          seamOn: true, oneTake: false, autoStart: !!opts.autoStart, keepVoice: !!opts.keepVoice
+          seamOn: true, oneTake: false, autoStart: !!opts.autoStart, keepVoice: !!opts.keepVoice, fromTransition: !!opts.fromTransition
         };
         if (window.VoiceCoach && !opts.silentVoice && !opts.keepVoice) {
           VoiceCoach.speak(`安全空降點抽考！唔睇譜，直接由第 ${dp.barA} 小節落手開始！`, { level: 'cue' });
@@ -1398,7 +1446,7 @@ window.MemoryStage = (() => {
             const nxt = d.chunks[nextIdx];
             st.transitionTimer = setTimeout(() => {
               st.transitionTimer = null;
-              if (st.active && st.data && st.data.stage === 1) applyStageConfiguration(1, { chunkIdx: nextIdx, autoStart: true, keepReview: true, keepVoice: true });
+              if (st.active && st.data && st.data.stage === 1) applyStageConfiguration(1, { chunkIdx: nextIdx, autoStart: true, keepReview: true, keepVoice: true, fromTransition: true });
             }, 1150);
             return {
               handled: true,
@@ -1428,7 +1476,7 @@ window.MemoryStage = (() => {
             const nxt = d.chunks[nextIdx];
             st.transitionTimer = setTimeout(() => {
               st.transitionTimer = null;
-              if (st.active && st.data && st.data.stage === 1) applyStageConfiguration(1, { chunkIdx: nextIdx, autoStart: true, keepVoice: true });
+              if (st.active && st.data && st.data.stage === 1) applyStageConfiguration(1, { chunkIdx: nextIdx, autoStart: true, keepVoice: true, fromTransition: true });
             }, 1150);
             return {
               handled: true,
@@ -1630,7 +1678,7 @@ window.MemoryStage = (() => {
             const moveWord = d.backwardOrder ? '倒推去前面' : '進下一組';
             st.transitionTimer = setTimeout(() => {
               st.transitionTimer = null;
-              if (st.active && st.data && st.data.stage === 3) applyStageConfiguration(3, { chunkIdx: nextIdx, autoStart: true, keepReview: true, keepVoice: true });
+              if (st.active && st.data && st.data.stage === 3) applyStageConfiguration(3, { chunkIdx: nextIdx, autoStart: true, keepReview: true, keepVoice: true, fromTransition: true });
             }, 1200);
             return {
               handled: true,
@@ -1662,7 +1710,7 @@ window.MemoryStage = (() => {
             const moveWord = d.backwardOrder ? '倒推去前面' : '進下一組';
             st.transitionTimer = setTimeout(() => {
               st.transitionTimer = null;
-              if (st.active && st.data && st.data.stage === 3) applyStageConfiguration(3, { chunkIdx: nextIdx, autoStart: true, keepVoice: true });
+              if (st.active && st.data && st.data.stage === 3) applyStageConfiguration(3, { chunkIdx: nextIdx, autoStart: true, keepVoice: true, fromTransition: true });
             }, 1250);
             return {
               handled: true,
@@ -1831,7 +1879,7 @@ window.MemoryStage = (() => {
             showHintToast(`🪂 下一個空降點：第 ${nxtDp.barA} 小節（${nxtDp.cue}）`, 3400);
             st.transitionTimer = setTimeout(() => {
               st.transitionTimer = null;
-              if (st.active && st.data && st.data.stage === 5) applyStageConfiguration(5, { sub: 'drop', dropIdx: nxtIdx, autoStart: true, keepReview: true, keepVoice: true, silentVoice: true });
+              if (st.active && st.data && st.data.stage === 5) applyStageConfiguration(5, { sub: 'drop', dropIdx: nxtIdx, autoStart: true, keepReview: true, keepVoice: true, silentVoice: true, fromTransition: true });
             }, 1350);
             return {
               handled: true,
@@ -1871,7 +1919,7 @@ window.MemoryStage = (() => {
           showHintToast(`🪂 下一個空降點：第 ${nxtDp.barA} 小節（${nxtDp.cue}）`, 3400);
           st.transitionTimer = setTimeout(() => {
             st.transitionTimer = null;
-            if (st.active && st.data && st.data.stage === 5) applyStageConfiguration(5, { sub: 'drop', dropIdx: nxtIdx, autoStart: true, keepVoice: true, silentVoice: true });
+            if (st.active && st.data && st.data.stage === 5) applyStageConfiguration(5, { sub: 'drop', dropIdx: nxtIdx, autoStart: true, keepVoice: true, silentVoice: true, fromTransition: true });
           }, 1350);
           return {
             handled: true,
@@ -2045,6 +2093,8 @@ window.MemoryStage = (() => {
         <span id="msPureLabel">🏆 Stage 1</span>
         <button type="button" class="ms-pure-free" id="msPureFree" hidden title="目前處於自由揀練模式（點一下切回闖關模式）">🔓 自由</button>
         <button type="button" class="ms-pure-metro" id="msPureMetro" hidden title="切換拍子機提示方式：🪵 柔和木魚聲 ↔ 💡 靜音閃光拍">🪵 木魚拍</button>
+        <button type="button" class="ms-pure-cal" id="msPureCal" hidden title="跟拍敲 Middle C 校準電腦音訊＋電鋼琴延遲">🎯 校準</button>
+        <button type="button" class="ms-pure-demo" id="msPureDemo" hidden title="先聽完整 MIDI＋拍子機示範，Get 到節奏感再練！">🎧 示範</button>
         <button type="button" id="msPureAudio" hidden title="聽目前呢 1 小節聲音提示">👂 聽提示</button>
         <button type="button" id="msPureFlash" hidden title="只閃一下下一粒起音">🔑 起音</button>
         <button type="button" id="msPurePeek" hidden title="局部揭簾偷睇 2 秒">👁 偷睇</button>
@@ -2078,6 +2128,12 @@ window.MemoryStage = (() => {
         if (!st.data) return;
         setMetroStyle(st.data.metroStyle === 'flash' ? 'soft' : 'flash');
       };
+      if ($ms('msPureCal')) {
+        $ms('msPureCal').onclick = () => { if (window.Practice && Practice.openCalibrator) Practice.openCalibrator(); };
+      }
+      if ($ms('msPureDemo')) {
+        $ms('msPureDemo').onclick = () => { if (window.Practice && Practice.toggleTempoDemo) Practice.toggleTempoDemo(); };
+      }
       $ms('msPureAudio').onclick = () => playAudioHintBar();
       $ms('msPureFlash').onclick = () => flashStartingNoteHint(false);
       $ms('msPurePeek').onclick = () => manualPeekCurrent(2200);
@@ -2211,6 +2267,16 @@ window.MemoryStage = (() => {
     </span>`;
   }
 
+  function calAndDemoBtnsHTML() {
+    const calTxt = (window.Practice && Practice.formatLatencyLabel) ? Practice.formatLatencyLabel(false) : '🎯 校準延遲';
+    const calOk = !!(window.Practice && Practice.latencyCalibrated);
+    const isDemo = !!(window.Practice && Practice.demoPreview);
+    return `
+      <button type="button" class="ms-btn ${calOk ? 'cal-ok' : ''}" id="msCalStageBtn" title="跟拍子機敲 Middle C 校準電腦同電鋼琴嘅時間差（永久記住，即刻更易彈出綠色準拍！）">${calTxt}</button>
+      <button type="button" class="ms-btn ${isDemo ? 'demo-on' : ''}" id="msDemoStageBtn" title="先播放完整 MIDI＋拍子機示範（即使開住「🔇 淨聽真琴」亦會暫時放行），Get 到節奏感再開始練！">${isDemo ? '■ 停示範・開練' : '🎧 先聽示範跟拍'}</button>
+    `;
+  }
+
   function bindMetroAndSpeedControls(host, stageNum) {
     host.querySelectorAll('[data-ms-metro]').forEach(btn => {
       btn.onclick = () => setMetroStyle(btn.dataset.msMetro);
@@ -2223,6 +2289,14 @@ window.MemoryStage = (() => {
         showHintToast(`⚡ 已切換速度至 ${Math.round(v * 100)}%，撳綠色「▶ 開始」即開跑！`, 2200);
       };
     });
+    const cb = $ms('msCalStageBtn');
+    if (cb) cb.onclick = () => { if (window.Practice && Practice.openCalibrator) Practice.openCalibrator(); };
+    const db = $ms('msDemoStageBtn');
+    if (db) db.onclick = () => {
+      if (!window.Practice) return;
+      if (Practice.demoPreview) Practice.stopTempoDemo({ autoStartPractice: true });
+      else Practice.startTempoDemo();
+    };
   }
 
   function renderUI() {
@@ -2323,6 +2397,7 @@ window.MemoryStage = (() => {
           <span class="ms-goal-pill">🥁 <b>Stage 2 試煉 B（睇譜加拍子機）：</b>睇住清晰五線譜跟拍達 ≥ ${PASS_ACC}%，鎖穩拍子先升去遮譜！</span>
           ${speedSegHTML([0.75, 0.85, 0.95], spd2)}
           ${metroSegHTML(d.metroStyle)}
+          ${calAndDemoBtnsHTML()}
           <button type="button" class="ms-btn primary" id="msStageActionBtn">${isRun ? '❚❚ 暫停目前練習' : `▶ 開始睇譜跟拍（${Math.round(spd2 * 100)}% · 1 節預備拍）`}</button>
         `;
         bindMetroAndSpeedControls(ctrl, 2);
@@ -2348,7 +2423,7 @@ window.MemoryStage = (() => {
       $ms('msS2Tempo').onclick = () => applyStageConfiguration(2, { sub: 'tempo', autoStart: false, keepReview: true });
       hint.hidden = false;
       hint.textContent = is2Tempo
-        ? `🥁 試煉 B（睇譜跟拍）：試煉 A 手勢已經順晒，而家趁仲睇住譜加入拍子機鎖穩節奏（怕嘀嘀聲可一鍵轉「💡 靜音閃光拍」），過埋呢步即升去 Stage 3 遮譜！`
+        ? `🥁 試煉 B（睇譜跟拍）：第一次跟拍建議先撳「🎯 校準延遲」跟拍敲 Middle C 消除電腦延遲，再撳「🎧 先聽示範跟拍」Get 節奏感，開彈即刻容易出晒綠色準拍！`
         : '🔧 試煉 A（先拆拐杖）：已自動收起示範手同熄走指法數字，暫時唔開拍子機！直接落鍵按自己節奏由第 1 節順彈到尾，過關先至加拍子機。';
     } else if (d.stage === 3) {
       const fullFadeRev = d.stage3ReviewFullFade !== false;
@@ -2453,6 +2528,7 @@ window.MemoryStage = (() => {
           <span class="ms-goal-pill">⏱️ <b>Stage 5 合體試煉：</b>遮譜＋跟拍盲彈（≥ ${PASS_ACC}%）＋ 隨機空降點（${passedCnt}/${needCnt}）</span>
           ${speedSegHTML([0.65, 0.75, 0.85], spd5)}
           ${metroSegHTML(d.metroStyle)}
+          ${calAndDemoBtnsHTML()}
           <button type="button" class="ms-btn primary" id="msStageActionBtn">${isRun ? '❚❚ 暫停目前練習' : `▶ 開始 ${Math.round(spd5 * 100)}% 遮譜跟拍（1 節預備拍）`}</button>
         `;
         bindMetroAndSpeedControls(ctrl, 5);
@@ -2499,6 +2575,7 @@ window.MemoryStage = (() => {
       ctrl.innerHTML = `
         <span class="ms-goal-pill">🏆 <b>Stage 6 舞台全盲總驗收：</b>100% 原速、全譜金色遮簾、零停頓一口氣盲彈（達 ≥ ${STAGE6_ACC}% 頒發徽章！）</span>
         ${metroSegHTML(d.metroStyle)}
+        ${calAndDemoBtnsHTML()}
         <button type="button" class="ms-btn primary" id="msStageActionBtn">${isRun ? '❚❚ 暫停驗收' : '🎭 開始舞台全盲一 Take 過 (100%)'}</button>
       `;
       bindMetroAndSpeedControls(ctrl, 6);
@@ -2576,9 +2653,13 @@ window.MemoryStage = (() => {
     stopAudioHint,
     flashStartingNoteHint,
     manualPeekCurrent,
+    isBlindBar,
+    isStrictBlindStart,
     syncCurtains,
     resetClearedBars,
     onPlayheadProgress,
+    syncLatencyBadge: syncPurePillRunState,
+    onDemoStateChanged: () => syncPurePillRunState(),
     onRunStateChanged,
     notifyTempoNotStarted,
     onPassFinished,

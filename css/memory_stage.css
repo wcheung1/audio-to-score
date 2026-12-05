@@ -576,3 +576,13 @@ body.ms-active #paper svg .abc-cursor {
   color: #fffbeb;
   box-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
 }
+.ms-pure-pill button.ms-pure-demo {
+  background: rgba(14, 116, 144, 0.52);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: #e0f2fe;
+}
+.ms-pure-pill button.ms-pure-cal {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(127, 240, 207, 0.45);
+  color: #a7f3d0;
+}

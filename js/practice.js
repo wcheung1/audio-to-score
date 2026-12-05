@@ -84,6 +84,14 @@ window.Practice = (() => {
     // 預備拍狀態
     countingIn: false,
     inTransition: false,
+    startGuard: null,
+    lastOverrun: null,
+    lastAnyKeyDownAt: 0,
+    demoPreview: false,
+    _demoPrevMute: null,
+    latencyOffsetMs: (() => { try { const v = parseInt(localStorage.getItem('os.tempoLatencyMs.v86') || '0', 10); return isFinite(v) ? Math.max(-150, Math.min(450, v)) : 0; } catch (e) { return 0; } })(),
+    latencyCalibrated: (() => { try { return localStorage.getItem('os.tempoLatencyCalibrated.v86') === '1'; } catch (e) { return false; } })(),
+    cal: { open: false, running: false, B: 4, bpm: 84, spq: 0.71, totalBeats: 16, samples: [], tappedBeats: new Set(), loop: null, clickSynth: null, prevBpm: 90, prevTicks: 0, prevDestMute: null },
     countInTimers: [],
     countInSynth: null,
 
@@ -154,6 +162,8 @@ window.Practice = (() => {
           </label>
           <label id="prCountInWrap" title="跟拍開始前先打 1 小節預備拍"><input type="checkbox" id="prCountIn" checked> 預備拍</label>
           <label id="prMetroWrap" title="跟拍陪練開啟節拍器"><input type="checkbox" id="prMetro" checked> 節拍器</label>
+          <button type="button" class="pr-btn" id="prCalBtn" title="跟拍子機敲 Middle C 校準電腦音訊＋電鋼琴 MIDI 來回延遲（永久記住，解決不斷橙／紅問題）">🎯 校準延遲</button>
+          <button type="button" class="pr-btn" id="prDemoTempoBtn" title="先播放完整 MIDI 鋼琴＋拍子機示範（即使開住「🔇 淨聽真琴」亦會暫時放行，Get 到節奏感即停即練！）">🎧 聽示範跟拍</button>
           <label id="prWaitFlowWrap" title="逐音跟練錯音處理（v55）：智能多音追譜（只喺近距離 ≤2 小節內，連續對中 2–4 粒音先會追譜；防誤揩琴鍵及防重彈回頭亂跳）、順流不停頓（彈中下 1 粒即推進）、嚴格原位等待（絕唔自動跳走）">錯音處理
             <select id="prWaitFlow">
               <option value="smart" selected>🧠 智能多音追譜（≤2小節防亂跳）</option>
@@ -514,6 +524,9 @@ window.Practice = (() => {
     if ($p('prReportBtn')) $p('prReportBtn').onclick = () => { if (window.Assess) Assess.openReportFromPractice(); };
     if ($p('prPolishBtn')) $p('prPolishBtn').onclick = () => { if (window.Masterclass) Masterclass.open('polish'); };
     if ($p('prAutoReport')) $p('prAutoReport').onchange = e => { st.autoReport = e.target.checked; };
+    if ($p('prCalBtn')) $p('prCalBtn').onclick = () => openCalibrator();
+    if ($p('prDemoTempoBtn')) $p('prDemoTempoBtn').onclick = () => toggleTempoDemo();
+    syncLatencyUI();
     $p('prClearErr').onclick = () => {
       st.barErrors.clear();
       st.noteMarks.clear();
@@ -570,6 +583,8 @@ window.Practice = (() => {
     const isTempo = st.mode === 'tempo';
     if ($p('prCountInWrap')) $p('prCountInWrap').hidden = !isTempo;
     if ($p('prMetroWrap')) $p('prMetroWrap').hidden = !isTempo;
+    if ($p('prCalBtn')) $p('prCalBtn').hidden = !isTempo;
+    if ($p('prDemoTempoBtn')) $p('prDemoTempoBtn').hidden = !isTempo;
     if ($p('prGuideWrap')) $p('prGuideWrap').hidden = !isTempo;
     if ($p('prWaitFlowWrap')) $p('prWaitFlowWrap').hidden = isTempo;
     if ($p('prStrictGraceWrap')) $p('prStrictGraceWrap').hidden = isTempo;
@@ -808,7 +823,7 @@ window.Practice = (() => {
     dismissCopilotToast();
 
     const wasRunning = st.running;
-    stopRun(true);
+    stopRun(true, !!opts.keepVoice);
     st.noteMarks.clear();
     st.stepIdx = 0;
     st.hitInStep.clear();
@@ -822,7 +837,7 @@ window.Practice = (() => {
       window.ensureSystemView(st.loopA - 1, { force: true, loopRange: getLoopBarRange() });
     }
     if (opts.autoStart || wasRunning) {
-      startRun();
+      startRun({ armGuard: !!opts.fromTransition });
     }
   }
 
@@ -1309,6 +1324,14 @@ window.Practice = (() => {
       setTargetPrompt('🎉 已完成全部音符！');
       return;
     }
+    const blind = isCurrentBarBlind(cur.bar);
+    const guardActive = !!(st.startGuard && st.startGuard.active && st.stepIdx === 0);
+    if (blind) {
+      setTargetPrompt(guardActive
+        ? `🔒 準備好唔睇譜由第 ${cur.bar + 1} 小節起音開彈（慣性尾音自動略過・可撳 👂 聽提示）`
+        : `🔒 第 ${cur.bar + 1} 小節（${st.stepIdx + 1}/${st.steps.length}）盲彈中（唔記得可撳 👂 聽呢節聲 或 🔑 閃起音）`);
+      return;
+    }
     const need = cur.targets.map(t => {
       const done = st.hitInStep.has(t.pitch);
       const gPrefix = (t.grace && t.grace.length)
@@ -1321,7 +1344,9 @@ window.Practice = (() => {
       const tag = (t.hand === 'RH' ? '右' : '左') + ' ' + noteName(t.pitch) + (t.finger ? `(${t.finger})` : '');
       return gPrefix + (done ? `<span style="color:#6ee7b7;text-decoration:line-through">${esc(tag)}</span>` : `<span>${esc(tag)}</span>`);
     }).join(' ＋ ');
-    setTargetPrompt(`第 ${cur.bar + 1} 小節（${st.stepIdx + 1}/${st.steps.length}）等待：${need}`);
+    setTargetPrompt(guardActive
+      ? `🎯 準備好由第 ${cur.bar + 1} 小節起音開彈（彈啱第 1 粒先開始計分）：${need}`
+      : `第 ${cur.bar + 1} 小節（${st.stepIdx + 1}/${st.steps.length}）等待：${need}`);
   }
 
   /* ==================== 3. 開始 / 暫停 / 重頭 / A-B 循環 ==================== */
@@ -1345,8 +1370,525 @@ window.Practice = (() => {
     else if (st.hand === 'lh') { S._prMute.add('LH'); }
   }
 
-  async function startRun() {
+
+  /* ==================== v86 拍子延遲校準器（Middle C 對拍）＋ 示範跟拍預聽引擎 ==================== */
+  function latencyOffsetQ() {
+    if (!S.arr || !st.latencyOffsetMs) return 0;
+    const spq = 60 / Math.max(20, (S.arr.bpm || 90) * (st.speed || 1));
+    return (st.latencyOffsetMs / 1000) / spq;
+  }
+
+  function setLatencyOffsetMs(ms, persist = true) {
+    const v = Math.max(-150, Math.min(450, Math.round(Number(ms) || 0)));
+    st.latencyOffsetMs = v;
+    if (persist) {
+      try {
+        localStorage.setItem('os.tempoLatencyMs.v86', String(v));
+        localStorage.setItem('os.tempoLatencyCalibrated.v86', '1');
+      } catch (e) {}
+      st.latencyCalibrated = true;
+    }
+    syncLatencyUI();
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.syncLatencyBadge === 'function') {
+      MemoryStage.syncLatencyBadge();
+    }
+  }
+
+  function formatLatencyLabel(shortVer) {
+    const ms = st.latencyOffsetMs || 0;
+    const sign = ms > 0 ? '+' : '';
+    if (!st.latencyCalibrated && ms === 0) return shortVer ? '🎯 校準' : '🎯 校準延遲';
+    return shortVer ? `🎯 ${sign}${ms}ms` : `🎯 延遲 ${sign}${ms}ms`;
+  }
+
+  function syncLatencyUI() {
+    const b = $p('prCalBtn');
+    if (b) {
+      b.classList.toggle('calibrated', !!st.latencyCalibrated);
+      b.textContent = formatLatencyLabel(false);
+    }
+    const db = $p('prDemoTempoBtn');
+    if (db) {
+      db.classList.toggle('on', !!st.demoPreview);
+      db.textContent = st.demoPreview ? '■ 停示範・開練' : '🎧 聽示範跟拍';
+    }
+    const sl = $p('prCalSlider');
+    if (sl) sl.value = String(st.latencyOffsetMs || 0);
+    const sv = $p('prCalVal');
+    if (sv) {
+      const ms = st.latencyOffsetMs || 0;
+      sv.textContent = `${ms > 0 ? '+' : ''}${ms} ms`;
+    }
+  }
+
+  // ---- 示範跟拍預聽（播原譜 MIDI ＋ 拍子機，暫時放行「🔇 淨聽真琴」，停咗即刻還原！） ----
+  async function startTempoDemo() {
+    if (!S.arr) return;
+    if (st.cal.open) closeCalibrator();
+    stopRun(true);
+    AudioUnlock.kick();
+    await ensureSampler();
+
+    let prevMute = false;
+    try {
+      if (typeof Tone !== 'undefined' && Tone.getDestination) {
+        prevMute = !!Tone.getDestination().mute;
+        if (prevMute) Tone.getDestination().mute = false;
+      }
+    } catch (e) {}
+    st._demoPrevMute = prevMute;
+    st.demoPreview = true;
+
+    if (S.mode !== 'score') setMode('score', true);
+    S._prMute = new Set(); // 示範時左右手 MIDI 全開！
+    if ($p('prMetro')) {
+      S.metronome = !!$p('prMetro').checked;
+      if ($p('metro')) $p('metro').checked = S.metronome;
+    }
+    const [bA] = rangeBars();
+    const startQ = toPlayQ((bA - 1) * S.arr.B);
+    S.speed = st.speed;
+    buildPart();
+    seekQ(startQ);
+    highlight(startQ);
+    syncLatencyUI();
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.onDemoStateChanged === 'function') {
+      MemoryStage.onDemoStateChanged(true);
+    }
+    await play();
+    setFeedback(`🎧 示範跟拍播放中（${Math.round(st.speed * 100)}% 速度 · MIDI＋拍子機）：聽熟節奏感後撳「■ 停示範・開練」或按空白鍵即刻開練！`, 'info');
+  }
+
+  function stopTempoDemo(opts = {}) {
+    if (!st.demoPreview) return;
+    st.demoPreview = false;
+    if (S.playing) pause();
+    try { if (typeof sampler !== 'undefined' && sampler) sampler.releaseAll(); } catch (e) {}
+    if (st._demoPrevMute != null) {
+      try {
+        if (typeof Tone !== 'undefined' && Tone.getDestination) {
+          Tone.getDestination().mute = !!st._demoPrevMute;
+        }
+      } catch (e) {}
+      st._demoPrevMute = null;
+    }
+    if (S.arr) {
+      const [bA] = rangeBars();
+      const startQ = toPlayQ((bA - 1) * S.arr.B);
+      try { seekQ(startQ); highlight(startQ); } catch (e) {}
+      if (typeof window.ensureSystemView === 'function') {
+        window.ensureSystemView(bA - 1, { force: true, loopRange: getLoopBarRange() });
+      }
+    }
+    syncLatencyUI();
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.onDemoStateChanged === 'function') {
+      MemoryStage.onDemoStateChanged(false);
+    }
+    if (opts.autoStartPractice) {
+      setTimeout(() => { if (st.active) startRun(); }, 80);
+    } else if (!opts.silent) {
+      setFeedback('🎧 已停止示範跟拍（已恢復原本 MIDI 靜音設定），準備好撳綠色「▶ 開始」落手彈！', 'ok');
+    }
+  }
+
+  function toggleTempoDemo() {
+    if (st.demoPreview) stopTempoDemo({ autoStartPractice: false });
+    else startTempoDemo();
+  }
+
+  // ---- Middle C 拍子延遲互動校準器 ----
+  function ensureCalModal() {
+    if ($p('prCalModal')) return $p('prCalModal');
+    const modal = document.createElement('div');
+    modal.id = 'prCalModal';
+    modal.className = 'pr-cal-modal';
+    modal.hidden = true;
+    modal.innerHTML = `
+      <div class="pr-cal-card" role="dialog" aria-modal="true">
+        <div class="pr-cal-head">
+          <h3>🎯 拍子延遲校準（跟拍敲 Middle C）</h3>
+          <button type="button" class="pr-btn" id="prCalClose">✕ 關閉</button>
+        </div>
+        <p class="pr-cal-desc">
+          電腦播拍子聲 → 耳仔聽到 → 電鋼琴彈落去傳返電腦，通常會有 <b>80–250ms</b> 時間差，未校準好易全部變橙色拖拍！<br>
+          按「<b>▶ 開始校準</b>」後，先聽 1 小節預備拍，再跟住拍子每拍喺電鋼琴敲 <b>Middle C (C4)</b>（3 小節共 12 拍，敲其他鍵或按下面按鈕都得）。
+        </p>
+        <div class="pr-cal-beats" id="prCalBeats"></div>
+        <div class="pr-cal-phase" id="prCalPhase">準備好撳「▶ 開始校準」跟拍敲 Middle C</div>
+        <button type="button" class="pr-cal-pad" id="prCalPad">🎹 敲電鋼琴 Middle C (C4) ／ 或按鍵盤 C / 空白鍵 ／ 或點呢度打拍</button>
+        <div class="pr-cal-taps" id="prCalTaps"></div>
+        <div class="pr-cal-result" id="prCalResult" hidden></div>
+        <div class="pr-cal-manual">
+          <span>手動微調補償：</span>
+          <input type="range" id="prCalSlider" min="-100" max="450" step="5" value="0">
+          <b id="prCalVal">0 ms</b>
+          <button type="button" class="pr-btn" id="prCalZero" title="重設延遲補償為 0ms">重設 0ms</button>
+        </div>
+        <div class="pr-cal-actions">
+          <button type="button" class="pr-btn primary" id="prCalStartBtn">▶ 開始校準（敲 Middle C）</button>
+          <button type="button" class="pr-btn" id="prCalDemoBtn" title="播一次完整 MIDI＋拍子機，等你 Get 到節奏感先開始練">🎧 聽 MIDI 跟拍示範</button>
+          <button type="button" class="pr-btn primary" id="prCalGoPracticeBtn" hidden>▶ 即刻開始跟拍練習</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.onclick = e => { if (e.target === modal) closeCalibrator(); };
+    $p('prCalClose').onclick = () => closeCalibrator();
+    $p('prCalStartBtn').onclick = () => st.cal.running ? stopCalibrationRun(true) : startCalibrationRun();
+    $p('prCalPad').onpointerdown = e => { e.preventDefault(); if (st.cal.running) onCalibrateTap(60, 'screen'); };
+    $p('prCalSlider').oninput = e => setLatencyOffsetMs(+e.target.value, true);
+    $p('prCalZero').onclick = () => {
+      setLatencyOffsetMs(0, true);
+      if ($p('prCalResult')) $p('prCalResult').hidden = true;
+    };
+    $p('prCalDemoBtn').onclick = () => {
+      closeCalibrator();
+      startTempoDemo();
+    };
+    $p('prCalGoPracticeBtn').onclick = () => {
+      closeCalibrator();
+      startRun();
+    };
+    return modal;
+  }
+
+  function renderCalBeatDots(B, activeIdx) {
+    const host = $p('prCalBeats');
+    if (!host) return;
+    if (host.children.length !== B) {
+      host.innerHTML = Array.from({ length: B }, (_, i) => `<div class="pr-cal-dot">${i + 1}</div>`).join('');
+    }
+    [...host.children].forEach((el, i) => {
+      el.classList.toggle('on', i === activeIdx);
+      el.classList.toggle('downbeat', i === 0 && i === activeIdx);
+    });
+  }
+
+  function openCalibrator() {
+    if (!S.arr) return;
+    stopTempoDemo({ silent: true });
+    stopRun(true);
+    ensureCalModal();
+    const B = S.arr.B || 4;
+    st.cal.open = true;
+    st.cal.running = false;
+    st.cal.B = B;
+    renderCalBeatDots(B, -1);
+    if ($p('prCalTaps')) $p('prCalTaps').innerHTML = '';
+    if ($p('prCalResult')) {
+      if (st.latencyCalibrated) {
+        const ms = st.latencyOffsetMs || 0;
+        $p('prCalResult').hidden = false;
+        $p('prCalResult').innerHTML = `目前延遲補償：<b>${ms > 0 ? '+' : ''}${ms} ms</b>（可按「▶ 開始校準」重新敲 Middle C 測量，或先按「🎧 聽 MIDI 跟拍示範」熱身）`;
+      } else {
+        $p('prCalResult').hidden = true;
+      }
+    }
+    if ($p('prCalPhase')) $p('prCalPhase').textContent = `準備好撳「▶ 開始校準」，聽 1 小節預備拍後每拍敲 Middle C (C4)（共 ${B * 3} 拍）`;
+    if ($p('prCalStartBtn')) $p('prCalStartBtn').textContent = '▶ 開始校準（敲 Middle C）';
+    if ($p('prCalGoPracticeBtn')) $p('prCalGoPracticeBtn').hidden = !st.latencyCalibrated;
+    syncLatencyUI();
+    $p('prCalModal').hidden = false;
+  }
+
+  function closeCalibrator() {
+    if (!st.cal.open) return;
+    stopCalibrationRun(true);
+    st.cal.open = false;
+    if ($p('prCalModal')) $p('prCalModal').hidden = true;
+  }
+
+  async function startCalibrationRun() {
+    if (!S.arr) return;
+    stopCalibrationRun(true);
+    AudioUnlock.kick();
+    try { await Tone.start(); } catch (e) {}
+
+    const B = S.arr.B || 4;
+    const rawBpm = Math.round((S.arr.bpm || 90) * (st.speed || 0.75));
+    const calBpm = Math.max(60, Math.min(120, rawBpm || 84));
+    const spq = 60 / calBpm;
+    const totalBars = 4; // 第 1 小節預備熱身 + 第 2–4 小節正式採樣
+    const totalBeats = B * totalBars;
+
+    st.cal.running = true;
+    st.cal.B = B;
+    st.cal.bpm = calBpm;
+    st.cal.spq = spq;
+    st.cal.totalBeats = totalBeats;
+    st.cal.samples = [];
+    st.cal.tappedBeats = new Set();
+    st.cal.prevBpm = T().bpm.value;
+    st.cal.prevTicks = T().ticks;
+    st.cal.prevDestMute = null;
+
+    const isFlash = !!(window.TunerFlash && TunerFlash.flashOn && !S.metronome);
+    const useWoodblock = !isFlash && (!!S._softWoodblock || (window.MidiSoundPref && MidiSoundPref.muteComputerMidi)) && typeof window.playSoftWoodblock === 'function';
+    if (!isFlash && !useWoodblock) {
+      try {
+        if (typeof Tone !== 'undefined' && Tone.getDestination) {
+          st.cal.prevDestMute = !!Tone.getDestination().mute;
+          if (st.cal.prevDestMute) Tone.getDestination().mute = false;
+        }
+      } catch (e) {}
+      st.cal.clickSynth = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }, volume: -6 }).toDestination();
+    }
+
+    if ($p('prCalTaps')) $p('prCalTaps').innerHTML = '';
+    if ($p('prCalResult')) $p('prCalResult').hidden = true;
+    if ($p('prCalStartBtn')) $p('prCalStartBtn').textContent = '■ 停止校準';
+    if ($p('prCalPhase')) $p('prCalPhase').textContent = `🎧 預備小節（${calBpm} BPM）… 先聽穩拍子，下個「1」開始敲 Middle C！`;
+
+    try { T().stop(); } catch (e) {}
+    if (part) try { part.mute = true; } catch (e) {}
+    if (metroLoop) try { metroLoop.mute = true; } catch (e) {}
+    T().ticks = 0;
+    T().bpm.value = calBpm;
+
+    st.cal.loop = new Tone.Loop(time => {
+      if (!st.cal.running) return;
+      const beat = Math.round(T().getTicksAtTime(time) / T().PPQ);
+      if (beat >= totalBeats) {
+        Tone.Draw.schedule(() => {
+          if (st.cal.running) finishCalibrationRun();
+        }, time + spq * 0.45);
+        return;
+      }
+      const inBar = beat % B;
+      const barNum = Math.floor(beat / B) + 1;
+      if (useWoodblock) {
+        window.playSoftWoodblock(inBar === 0, time);
+      } else if (st.cal.clickSynth) {
+        try { st.cal.clickSynth.triggerAttackRelease(inBar === 0 ? 'C6' : 'G5', '32n', time); } catch (e) {}
+      }
+      Tone.Draw.schedule(() => {
+        if (!st.cal.running) return;
+        renderCalBeatDots(B, inBar);
+        if (isFlash && window.TunerFlash) TunerFlash.pulseBeat(inBar === 0);
+        const phaseEl = $p('prCalPhase');
+        if (phaseEl) {
+          if (barNum === 1) {
+            phaseEl.textContent = `🎧 第 1 小節預備拍：${inBar + 1} / ${B}（下個「1」開始每拍敲 Middle C！）`;
+          } else {
+            phaseEl.textContent = `🎹 第 ${barNum - 1}/3 校準小節：跟拍敲 Middle C（已採樣 ${st.cal.samples.length} / ${B * 3} 拍）`;
+          }
+        }
+      }, time);
+    }, '4n').start(0);
+
+    T().start('+0.06');
+  }
+
+  function onCalibrateTap(pitch, source) {
+    if (!st.cal.open || !st.cal.running) return;
+    const rawQ = T().ticks / T().PPQ;
+    const B = st.cal.B || 4;
+    const spq = st.cal.spq || 0.7;
+    const totalBeats = st.cal.totalBeats || (B * 4);
+
+    const pad = $p('prCalPad');
+    if (pad) {
+      pad.classList.add('hit');
+      setTimeout(() => pad.classList.remove('hit'), 110);
+    }
+
+    // 預備小節內嘅熱身敲擊只閃燈，唔計入延遲統計
+    if (rawQ < B - 0.35) {
+      if ($p('prCalPhase')) $p('prCalPhase').textContent = `👍 收到熱身敲擊（${pitch === 60 ? 'Middle C' : noteName(pitch)}）！下個「1」正式開始採樣`;
+      return;
+    }
+
+    // 喺 [B, totalBeats - 1] 入面搵最合理嘅目標拍 k（容許 -160ms 至 +480ms，避免高延遲或快歌 wrap-around！）
+    let bestK = -1, bestErrMs = 0, bestScore = Infinity;
+    for (let k = B; k < totalBeats; k++) {
+      const errMs = (rawQ - k) * spq * 1000;
+      if (errMs >= -160 && errMs <= 480) {
+        const sc = Math.abs(errMs - 110);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestK = k;
+          bestErrMs = Math.round(errMs);
+        }
+      }
+    }
+    if (bestK < 0 || st.cal.tappedBeats.has(bestK)) return;
+    st.cal.tappedBeats.add(bestK);
+    st.cal.samples.push(bestErrMs);
+
+    const host = $p('prCalTaps');
+    if (host) {
+      const chip = document.createElement('span');
+      chip.className = 'pr-cal-chip' + (Math.abs(bestErrMs) > 360 ? ' warn' : '');
+      const kLabel = pitch === 60 ? 'C4' : noteName(pitch);
+      chip.textContent = `#${st.cal.samples.length} ${kLabel} ${bestErrMs > 0 ? '+' : ''}${bestErrMs}ms`;
+      host.appendChild(chip);
+    }
+    if ($p('prCalPhase')) {
+      $p('prCalPhase').textContent = `🎹 收到 ${pitch === 60 ? 'Middle C' : noteName(pitch)}（${bestErrMs > 0 ? '+' : ''}${bestErrMs}ms）· 已採樣 ${st.cal.samples.length} / ${B * 3} 拍`;
+    }
+  }
+
+  function stopCalibrationRun(aborted) {
+    if (st.cal.loop) {
+      try { st.cal.loop.stop(); st.cal.loop.dispose(); } catch (e) {}
+      st.cal.loop = null;
+    }
+    if (st.cal.clickSynth) {
+      try { st.cal.clickSynth.dispose(); } catch (e) {}
+      st.cal.clickSynth = null;
+    }
+    if (st.cal.prevDestMute != null) {
+      try { if (typeof Tone !== 'undefined' && Tone.getDestination) Tone.getDestination().mute = !!st.cal.prevDestMute; } catch (e) {}
+      st.cal.prevDestMute = null;
+    }
+    if (st.cal.running) {
+      st.cal.running = false;
+      try { T().stop(); } catch (e) {}
+      if (part) try { part.mute = false; } catch (e) {}
+      if (metroLoop) try { metroLoop.mute = false; } catch (e) {}
+      if (typeof st.cal.prevBpm === 'number' && isFinite(st.cal.prevBpm)) {
+        try { T().bpm.value = st.cal.prevBpm; } catch (e) {}
+      }
+      if (typeof st.cal.prevTicks === 'number' && isFinite(st.cal.prevTicks)) {
+        try { T().ticks = st.cal.prevTicks; } catch (e) {}
+      }
+    }
+    renderCalBeatDots(st.cal.B || 4, -1);
+    if ($p('prCalStartBtn')) $p('prCalStartBtn').textContent = '▶ 重新校準（敲 Middle C）';
+    if (aborted && $p('prCalPhase') && st.cal.open) {
+      $p('prCalPhase').textContent = '已停止校準（可隨時再按「▶ 重新校準」）';
+    }
+  }
+
+  function finishCalibrationRun() {
+    const raw = (st.cal.samples || []).slice().sort((a, b) => a - b);
+    stopCalibrationRun(false);
+    const resEl = $p('prCalResult');
+    if (raw.length < 4) {
+      if ($p('prCalPhase')) $p('prCalPhase').textContent = `⚠ 只收到 ${raw.length} 下敲擊（最少需要 4 拍），請再按一次「▶ 重新校準」`;
+      if (resEl) {
+        resEl.hidden = false;
+        resEl.innerHTML = '未收到足夠拍點：請確保電鋼琴 USB MIDI 已連接（或直接按鍵盤 C / 空白鍵 / 畫面綠色按鈕跟拍敲擊）。';
+      }
+      return;
+    }
+    // 剔除極端異常值（去頭尾 15% ＋ 中位數 ±95ms 濾波）
+    const mid = raw[Math.floor(raw.length / 2)];
+    let clean = raw.filter(x => Math.abs(x - mid) <= 95);
+    if (clean.length < 3) clean = raw.slice(1, raw.length - 1);
+    if (!clean.length) clean = raw;
+    const avgMs = Math.round(clean.reduce((a, b) => a + b, 0) / clean.length);
+    const spreadMs = Math.round(clean.reduce((a, b) => a + Math.abs(b - avgMs), 0) / clean.length);
+
+    setLatencyOffsetMs(avgMs, true);
+    const sign = avgMs > 0 ? '+' : '';
+    const qualTxt = spreadMs <= 28 ? '極穩（專業級）' : (spreadMs <= 50 ? '良好' : '略飄（可重測一次更準）');
+    if ($p('prCalPhase')) $p('prCalPhase').textContent = `✅ 校準完成！已自動套用延遲補償 ${sign}${avgMs} ms`;
+    if (resEl) {
+      resEl.hidden = false;
+      resEl.innerHTML = `
+        <b>✅ 校準成功！系統來回延遲 = ${sign}${avgMs} ms</b>（採用 ${clean.length}/${raw.length} 拍 · 穩定度 ±${spreadMs} ms · ${qualTxt}）<br>
+        已自動永久儲存並套用去所有跟拍模式（Stage 2B / Stage 5A / Stage 6 / 普通跟拍）！<br>
+        💡 <b>建議下一步：</b>先按「<b>🎧 聽 MIDI 跟拍示範</b>」聽幾小節 Get 返個節奏感，再按「<b>▶ 即刻開始跟拍練習</b>」就會彈出好多綠色準拍！
+      `;
+    }
+    if ($p('prCalGoPracticeBtn')) $p('prCalGoPracticeBtn').hidden = false;
+    if (window.VoiceCoach) {
+      VoiceCoach.speak(`校準完成！已幫你補償 ${Math.abs(avgMs)} 毫秒延遲。建議先聽幾小節示範跟拍，Get 到節奏感再正式開練！`, { level: 'cue', important: true });
+    }
+  }
+
+
+  /* ==================== v87 起音解鎖守衛 ＋ 慣性衝過第 5–6 節尾音濾波器 ==================== */
+  function isCurrentBarBlind(bar0) {
+    return !!(window.MemoryStage && MemoryStage.active && typeof MemoryStage.isBlindBar === 'function' && MemoryStage.isBlindBar(bar0));
+  }
+
+  function buildOverrunStepsAfterBar(prevBarB, hadSeam) {
+    const steps = [];
+    const pitchSet = new Set();
+    if (!S.arr) return { steps, pitchSet };
+    const B = S.arr.B || 4;
+    const maxB = S.arr.totalBars || 1;
+    if (prevBarB >= maxB) return { steps, pitchSet };
+
+    const qMin = prevBarB * B + (hadSeam ? 0.12 : -EPS);
+    const qMax = Math.min(maxB, prevBarB + 2.5) * B + EPS;
+    const { rh, lh } = getHandSourceLists();
+    const raw = [];
+    for (const n of rh) {
+      const q = n.s / 4;
+      if (q >= qMin && q < qMax) raw.push({ q, pitch: n.pitch });
+    }
+    for (const n of lh) {
+      const q = n.s / 4;
+      if (q >= qMin && q < qMax) raw.push({ q, pitch: n.pitch });
+    }
+    raw.sort((a, b) => a.q - b.q || a.pitch - b.pitch);
+    for (const item of raw) {
+      pitchSet.add(item.pitch);
+      const last = steps[steps.length - 1];
+      if (last && Math.abs(item.q - last.q) <= 0.05) {
+        last.pitches.add(item.pitch);
+      } else {
+        steps.push({ q: item.q, pitches: new Set([item.pitch]) });
+      }
+    }
+    return { steps, pitchSet };
+  }
+
+  function captureOverrunFromCurrentRange() {
+    if (!S.arr || st.mode !== 'wait') {
+      st.lastOverrun = null;
+      return;
+    }
+    const [, bB] = rangeBars();
+    const maxB = S.arr.totalBars || 1;
+    const hadSeam = !!(st.loopOn && st.seamNote && bB < maxB);
+    const { steps, pitchSet } = buildOverrunStepsAfterBar(bB, hadSeam);
+    st.lastOverrun = {
+      at: performance.now(),
+      prevBarB: bB,
+      steps,
+      pitchSet,
+      cursor: 0
+    };
+  }
+
+  function matchOverrunStep(ov, pitch) {
+    if (!ov || !ov.steps || !ov.steps.length) return -1;
+    const hi = Math.min(ov.steps.length - 1, (ov.cursor || 0) + 2);
+    for (let k = ov.cursor || 0; k <= hi; k++) {
+      for (const p of ov.steps[k].pitches) {
+        if (pitchMatches(pitch, p)) return k;
+      }
+    }
+    return -1;
+  }
+
+  function armStartNoteGuard() {
+    if (st.mode !== 'wait' || !st.steps.length) {
+      st.startGuard = null;
+      return;
+    }
+    const now = performance.now();
+    const ov = (st.lastOverrun && (now - st.lastOverrun.at) < 12000) ? st.lastOverrun : null;
+    const strictBlind = !!(window.MemoryStage && MemoryStage.active && typeof MemoryStage.isStrictBlindStart === 'function' && MemoryStage.isStrictBlindStart());
+    st.startGuard = {
+      active: true,
+      armedAt: now,
+      hadPause: false,
+      strictBlindStart: strictBlind,
+      overrun: ov ? { steps: ov.steps, pitchSet: ov.pitchSet, cursor: ov.cursor || 0 } : null,
+      ignoredCount: 0
+    };
+    updateWaitPrompt();
+  }
+
+  async function startRun(runOpts) {
     if (!S.arr) { alert('請先匯入樂譜、上載音頻或撳「示範」。'); return; }
+    if (st.cal.open) closeCalibrator();
+    if (st.demoPreview) stopTempoDemo({ silent: true });
     AudioUnlock.kick();
     await ensureSampler();
     clearCountInTimers();
@@ -1391,8 +1933,15 @@ window.Practice = (() => {
       } else if (!st.passStartAt) {
         st.passStartAt = performance.now();
       }
-      enterWaitStep(st.stepIdx, true);
-      setFeedback(st.waitFlow === 'strict' ? '🔒 嚴格逐音跟練：彈啱高亮琴鍵前進（或按 → 跳過）' : '🎯 逐音跟練進行中：彈啱即推進；即使彈錯繼續彈後面亦會自動追譜唔會棘死', 'info');
+      const wantsGuard = !!(runOpts && runOpts.armGuard && st.stepIdx === 0);
+      if (wantsGuard) {
+        armStartNoteGuard();
+        enterWaitStep(st.stepIdx, false);
+      } else {
+        st.startGuard = null;
+        enterWaitStep(st.stepIdx, true);
+        setFeedback(st.waitFlow === 'strict' ? '🔒 嚴格逐音跟練：彈啱高亮琴鍵前進（或按 → 跳過）' : '🎯 逐音跟練進行中：彈啱即推進；即使彈錯繼續彈後面亦會自動追譜唔會棘死', 'info');
+      }
     } else {
       applyPracticeMute();
       const [bA] = rangeBars();
@@ -1417,9 +1966,9 @@ window.Practice = (() => {
 
       if (window.VoiceCoach && typeof VoiceCoach.cancelPendingResume === 'function') VoiceCoach.cancelPendingResume();
       if (st.countIn) {
-        runCountIn(() => {
+        runCountIn(songStartAudioTime => {
           if (!st.running || !st.active || st.mode !== 'tempo') return;
-          play();
+          play(songStartAudioTime);
           setFeedback('🎵 跟拍陪練進行中：跟住節拍彈！', 'info');
         });
       } else {
@@ -1433,7 +1982,8 @@ window.Practice = (() => {
     clearCountInTimers();
     st.countingIn = true;
     const B = S.arr.B || 4;
-    const beatMs = (60 / (S.arr.bpm * st.speed)) * 1000;
+    const beatSec = 60 / (S.arr.bpm * st.speed);
+    const beatMs = beatSec * 1000;
     const isSilentFlash = !!(window.TunerFlash && TunerFlash.flashOn && !S.metronome);
     const useWoodblock = !isSilentFlash && !!S._softWoodblock && typeof window.playSoftWoodblock === 'function';
     const click = (!isSilentFlash && !useWoodblock)
@@ -1441,31 +1991,59 @@ window.Practice = (() => {
       : null;
     st.countInSynth = click;
 
+    // v86 音訊時鐘精準對齊預備拍：將預備拍 1–4 同歌曲第 1 拍排喺同一條 WebAudio 時間線上，徹底消除 Beat 4→Beat 1 100ms 斷拍！
+    const rawCtx = (typeof Tone !== 'undefined' && Tone.getContext) ? (Tone.getContext().rawContext || Tone.getContext()._context) : null;
+    const lookAhead = (typeof Tone !== 'undefined' && Tone.getContext && typeof Tone.getContext().lookAhead === 'number') ? Tone.getContext().lookAhead : 0.1;
+    const t0 = rawCtx ? (rawCtx.currentTime + Math.max(0.08, lookAhead)) : null;
+    const songStartT = t0 != null ? (t0 + B * beatSec) : undefined;
+    const modeTag = isSilentFlash ? '💡 閃光預備拍' : (useWoodblock ? '🪵 柔和木魚預備拍' : '預備拍');
+
     for (let i = 0; i < B; i++) {
+      const beatT = t0 != null ? (t0 + i * beatSec) : null;
+      if (beatT != null) {
+        if (useWoodblock) window.playSoftWoodblock(i === 0, beatT);
+        else if (click) try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n', beatT); } catch (e) {}
+      }
+      const delayMs = beatT != null ? Math.max(0, Math.round((beatT - rawCtx.currentTime) * 1000)) : Math.round(i * beatMs);
       const tid = setTimeout(() => {
         if (!st.countingIn) return;
-        const modeTag = isSilentFlash ? '💡 閃光預備拍' : (useWoodblock ? '🪵 柔和木魚預備拍' : '預備拍');
         showCountInBanner(String(i + 1), `${modeTag}（${Math.round(st.speed * 100)}% 速度）`);
         if (window.TunerFlash && TunerFlash.flashOn) TunerFlash.pulseBeat(i === 0);
-        if (useWoodblock) window.playSoftWoodblock(i === 0);
-        else if (click) try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n'); } catch (e) {}
-      }, Math.round(i * beatMs));
+        if (beatT == null) {
+          if (useWoodblock) window.playSoftWoodblock(i === 0);
+          else if (click) try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n'); } catch (e) {}
+        }
+      }, delayMs);
       st.countInTimers.push(tid);
     }
+
+    const startLeadMs = songStartT != null
+      ? Math.max(40, Math.round((songStartT - rawCtx.currentTime - Math.max(0.06, lookAhead * 0.85)) * 1000))
+      : Math.round(B * beatMs);
+    const hideBannerMs = songStartT != null
+      ? Math.max(startLeadMs, Math.round((songStartT - rawCtx.currentTime) * 1000))
+      : Math.round(B * beatMs);
+
     const endTid = setTimeout(() => {
+      if (!st.countingIn) return;
       st.countingIn = false;
+      onDone(songStartT);
+    }, startLeadMs);
+    st.countInTimers.push(endTid);
+
+    const hideTid = setTimeout(() => {
       hideCountInBanner();
       if (st.countInSynth === click) st.countInSynth = null;
       if (click) try { click.dispose(); } catch (e) {}
-      onDone();
-    }, Math.round(B * beatMs));
-    st.countInTimers.push(endTid);
+    }, hideBannerMs);
+    st.countInTimers.push(hideTid);
   }
 
   function stopRun(silent, keepVoice) {
     clearCountInTimers();
     clearAccompTimers();
     st.heldKeys.clear();
+    st.startGuard = null;
     st.inTransition = false;
     st.running = false;
     document.body.classList.remove('pr-running');
@@ -1608,6 +2186,8 @@ window.Practice = (() => {
   }
 
   function finishPass() {
+    captureOverrunFromCurrentRange();
+    st.startGuard = null;
     const acc = Math.round((st.passHit / Math.max(1, st.passHit + st.passWrong)) * 100);
     st.stats.loops++;
 
@@ -1663,7 +2243,8 @@ window.Practice = (() => {
               st.passHit = 0; st.passWrong = 0;
               st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
               if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.resetClearedBars === 'function') MemoryStage.resetClearedBars();
-              enterWaitStep(0, true);
+              armStartNoteGuard();
+              enterWaitStep(0, false);
               updateStartBtn();
             }, 720);
             st.accompTimers.push(tid);
@@ -1743,23 +2324,28 @@ window.Practice = (() => {
       const nextStage = st.ladder.stages[st.ladder.stageIdx];
       if (ladRes.outcome === 'stage_up' && nextStage) {
         st.running = false;
+        st.inTransition = true;
         const tid = setTimeout(() => {
+          st.inTransition = false;
           if (!st.active) return;
-          applyLoopRange(nextStage.barA, nextStage.barB, { loopOn: true, autoStart: true });
+          applyLoopRange(nextStage.barA, nextStage.barB, { loopOn: true, autoStart: true, fromTransition: true, keepVoice: true });
         }, (window.VoiceCoach && VoiceCoach.mode !== 'off') ? 1350 : 900);
         st.accompTimers.push(tid);
         return;
       }
       if (st.mode === 'wait') {
         st.running = false;
+        st.inTransition = true;
         const tid = setTimeout(() => {
+          st.inTransition = false;
           if (!st.active) return;
           st.running = true;
           document.body.classList.add('pr-running');
           st.noteMarks.clear();
           st.passHit = 0; st.passWrong = 0;
           st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
-          enterWaitStep(0, true);
+          armStartNoteGuard();
+          enterWaitStep(0, false);
           updateStartBtn();
         }, 650);
         st.accompTimers.push(tid);
@@ -1790,13 +2376,16 @@ window.Practice = (() => {
       }
       if (st.mode === 'wait') {
         st.running = false;
+        st.inTransition = true;
         const tid = setTimeout(() => {
+          st.inTransition = false;
           if (!st.active) return;
           st.running = true;
           st.noteMarks.clear();
           st.passHit = 0; st.passWrong = 0;
           st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
-          enterWaitStep(0, true);
+          armStartNoteGuard();
+          enterWaitStep(0, false);
           updateStartBtn();
         }, 700);
         st.accompTimers.push(tid);
@@ -1866,8 +2455,20 @@ window.Practice = (() => {
       return;
     }
 
+    const now = performance.now();
+    const dtPrevKey = st.lastAnyKeyDownAt ? (now - st.lastAnyKeyDownAt) : 99999;
+    st.lastAnyKeyDownAt = now;
+
     if (source !== 'mic') st.heldKeys.add(pitch);
-    if (st.inTransition) return;
+    if (st.inTransition) {
+      // 切換緩衝期內若仲順勢彈緊第 5–6 節尾音，同步推進尾音游標並靜默略過（唔計錯、唔打斷老師！）
+      if (st.lastOverrun) {
+        const mIdx = matchOverrunStep(st.lastOverrun, pitch);
+        if (mIdx >= 0) st.lastOverrun.cursor = mIdx;
+      }
+      markKeyVisual(pitch, '#facc15', 200);
+      return;
+    }
 
     if (!st.running) {
       if (st.mode === 'wait' && st.steps.length) {
@@ -1880,8 +2481,11 @@ window.Practice = (() => {
         const tooFaint = (source === 'midi' && velocity < 0.04);
         if (!hitsStart || tooFaint) {
           markKeyVisual(pitch, '#facc15', 300);
+          const blind0 = firstStep && isCurrentBarBlind(firstStep.bar);
           const want0 = firstStep ? firstStep.targets.map(t => noteName(t.pitch)).join(' + ') : '';
-          setFeedback(`⏸ 未開始陪練（略過誤觸 ${noteName(pitch)}）：請彈起音 ${want0} 或撳「▶ 開始陪練」`, 'info');
+          setFeedback(blind0
+            ? `⏸ 尚未開始盲彈（略過 ${noteName(pitch)}）：請直接彈第 ${firstStep.bar + 1} 小節起音開波（唔記得可撳 👂 聽提示）`
+            : `⏸ 未開始陪練（略過誤觸 ${noteName(pitch)}）：請彈起音 ${want0} 或撳「▶ 開始陪練」`, 'info');
           return;
         }
         startRun();
@@ -1895,6 +2499,78 @@ window.Practice = (() => {
       }
     }
     if (st.countingIn) return;
+
+    // v87 起音解鎖守衛 ＋ 慣性衝過第 5–6 節尾音濾波器（解決循環重開時順勢彈埋後面小節被當第 1 粒音連錯！）
+    if (st.mode === 'wait' && st.startGuard && st.startGuard.active && st.stepIdx === 0 && st.steps.length) {
+      const g = st.startGuard;
+      const firstStep = st.steps[0];
+      if (dtPrevKey >= 750) g.hadPause = true;
+
+      if (source === 'midi' && velocity > 0 && velocity < 0.08) {
+        markKeyVisual(pitch, '#facc15', 180);
+        return;
+      }
+
+      const hitsStart = !!(firstStep && (
+        firstStep.targets.some(t => pitchMatches(pitch, t.pitch)) ||
+        (firstStep.gracePitches || []).some(gp => pitchMatches(pitch, gp))
+      ));
+      const ovIdx = g.overrun ? matchOverrunStep(g.overrun, pitch) : -1;
+      const curBar1 = firstStep ? (firstStep.bar + 1) : st.loopA;
+
+      if (!g.hadPause) {
+        // 雙手仲未停低換氣（連珠炮滑行緊第 5–6 節）：
+        // 1) 若吻合第 5–6 節原譜尾音序 → 即使咁啱同第 1 節起音同音高，一樣判為慣性尾音唔誤開波！
+        // 2) 若唔係本組起音 → 一律判為慣性尾音略過，絕唔計錯音、唔標紅、唔打斷老師！
+        if (ovIdx >= 0) {
+          g.overrun.cursor = ovIdx;
+          g.ignoredCount++;
+          markKeyVisual(pitch, '#facc15', 220);
+          setFeedback(`🌊 偵測到慣性順彈後面小節（已略過 ${g.ignoredCount} 音・唔計錯）：停半秒換氣，再由第 ${curBar1} 小節起音開彈！`, 'info');
+          return;
+        }
+        if (!hitsStart) {
+          g.ignoredCount++;
+          markKeyVisual(pitch, '#facc15', 220);
+          setFeedback(`🌊 略過慣性尾音 ${noteName(pitch)}（唔計錯音）：準備好彈第 ${curBar1} 小節起音即開始計今轉！`, 'info');
+          return;
+        }
+        // 彈中本組起音且唔屬後面尾音序 → 即刻解鎖開彈！
+        st.startGuard = null;
+        st.passStartAt = now;
+      } else {
+        // 雙手已經停低換氣（>= 0.75 秒），準備正式開新轉：
+        if (hitsStart) {
+          st.startGuard = null;
+          st.passStartAt = now;
+        } else if (!g.strictBlindStart) {
+          // 睇譜階段（Stage 1、Stage 3 淡化／隔節遮、自由揀練、普通 A-B 循環）：必須彈啱起音先計今轉第 1 下！
+          g.ignoredCount++;
+          markKeyVisual(pitch, '#facc15', 280);
+          const blind0 = firstStep && isCurrentBarBlind(firstStep.bar);
+          const want0 = firstStep ? firstStep.targets.map(t => noteName(t.pitch)).join(' + ') : '';
+          setFeedback(blind0
+            ? `🎯 請先彈啱第 ${curBar1} 小節起音先開始計今轉（剛才 ${noteName(pitch)} 唔計錯音，可撳 🔑 閃起音）`
+            : `🎯 等緊第 ${curBar1} 小節起音（${want0}）先開始計今轉第一下（剛才 ${noteName(pitch)} 唔計錯音）`, 'info');
+          return;
+        } else {
+          // 嚴格盲彈階段（Stage 3 全遮、Stage 5B 空降點）：已經停低換氣後正式起手記錯，照計入盲彈錯音防亂試鍵！
+          st.startGuard = null;
+          st.passStartAt = now;
+        }
+      }
+      // 成功解鎖後，若是單手伴奏模式補播本拍伴奏音
+      if (firstStep && firstStep.accomp && firstStep.accomp.length && sampler && st.hand !== 'both') {
+        const spqA = 60 / (S.arr.bpm * st.speed);
+        for (const a of firstStep.accomp) {
+          try {
+            const durA = Math.max(0.12, Math.min(2.0, (a.e - a.q) * spqA));
+            sampler.triggerAttackRelease(Tone.Frequency(a.pitch, 'midi').toNote(), durA, undefined, Math.min(0.85, (a.vel || 65) / 127));
+          } catch (e) {}
+        }
+      }
+    }
+
     if (window.VoiceCoach) {
       VoiceCoach.bargeIn({ heldCount: st.heldKeys.size });
       if (source === 'mic' && typeof VoiceCoach.onKeyRelease === 'function') {
@@ -1902,7 +2578,6 @@ window.Practice = (() => {
       }
     }
 
-    const now = performance.now();
     if (st.mode === 'wait') {
       handleWaitInput(pitch, velocity, source, now);
     } else {
@@ -1970,6 +2645,7 @@ window.Practice = (() => {
 
   function skipCurrentWaitStep(manual) {
     if (!st.active || st.mode !== 'wait' || !st.steps.length) return;
+    st.startGuard = null;
     if (!st.running) startRun();
     const cur = st.steps[st.stepIdx];
     if (!cur) return;
@@ -2356,8 +3032,8 @@ window.Practice = (() => {
 
   function handleTempoInput(pitch, velocity, source, now) {
     if (!S.arr) return;
-    const qNow = toScoreQ(curQ());
     const spq = 60 / (S.arr.bpm * st.speed);
+    const qNow = toScoreQ(curQ()) - latencyOffsetQ();
     const winQ = Math.min(0.45 / spq, 1.0);
 
     let best = null, bestAbs = Infinity;
@@ -2380,7 +3056,7 @@ window.Practice = (() => {
       st.stats.streak++;
       if (st.stats.streak > st.stats.maxStreak) st.stats.maxStreak = st.stats.streak;
 
-      if (Math.abs(dtMs) <= 135) {
+      if (Math.abs(dtMs) <= 145) {
         best.status = 'ok';
         st.noteMarks.set(best.id, 'ok');
         markKeyVisual(best.pitch, '#10b981', 380);
@@ -2442,10 +3118,22 @@ window.Practice = (() => {
       if (o.until && now > o.until) st.activeKeys.delete(p);
     }
 
+    if (st.demoPreview && S.arr && S.playing) {
+      const qDemo = toScoreQ(curQ());
+      const [, dbB] = rangeBars();
+      const endDemoQ = dbB * S.arr.B + 0.35;
+      if (qDemo >= endDemoQ) {
+        stopTempoDemo({ silent: true });
+        setFeedback('🎧 示範跟拍播完喇！Get 到節奏感就撳綠色「▶ 開始」落手彈！', 'ok');
+        if (window.VoiceCoach) VoiceCoach.speak('示範播完喇，Get 到個拍子感就可以撳綠色開始掣落手彈！', { level: 'cue', important: true });
+      }
+      return;
+    }
+
     if (!st.running || st.mode !== 'tempo' || st.countingIn) return;
 
-    const qScore = toScoreQ(qPlay);
     const spq = 60 / (S.arr.bpm * st.speed);
+    const qScore = toScoreQ(curQ()) - latencyOffsetQ();
     const missAfterQ = Math.min(0.45 / spq, 1.0);
     let dirty = false;
 
@@ -2497,6 +3185,11 @@ window.Practice = (() => {
   function displayQ() {
     if (!st.active) return null;
     if (st.mode === 'wait' && st.waitDisplayQ != null) return toPlayQ(st.waitDisplayQ);
+    if (st.mode === 'tempo' && st.running && !st.countingIn && !st.demoPreview && st.latencyOffsetMs && S.arr) {
+      const [bA] = rangeBars();
+      const startPlayQ = toPlayQ((bA - 1) * S.arr.B);
+      return Math.max(startPlayQ, curQ() - latencyOffsetQ());
+    }
     return null;
   }
 
@@ -2787,6 +3480,13 @@ window.Practice = (() => {
 
   function handleMidiMessage(ev) {
     if (!st.active) return;
+    if (st.cal && st.cal.open) {
+      const cd = ev.data;
+      if (cd && cd.length >= 3 && (cd[0] & 0xf0) === 0x90 && cd[2] > 0) {
+        if (st.cal.running) onCalibrateTap(cd[1], 'midi');
+      }
+      return;
+    }
     if (typeof window.hasOpenOverlay === 'function' && window.hasOpenOverlay()) return;
     if (window.PianoGame && PianoGame.active) return;
     if (window.Songcraft && Songcraft.isCapturingMIDI && Songcraft.isCapturingMIDI()) return;
@@ -2841,6 +3541,17 @@ window.Practice = (() => {
   /* ==================== 9. 電腦鍵盤輸入 ==================== */
   function onKey(e, isDown) {
     if (!st.active) return false;
+    if (st.cal && st.cal.open) {
+      if (isDown && !e.repeat) {
+        if (e.code === 'Escape') { e.preventDefault(); closeCalibrator(); return true; }
+        if (st.cal.running && (e.code === 'Space' || e.code === 'KeyC' || e.code === 'KeyA' || e.code === 'Enter')) {
+          e.preventDefault();
+          onCalibrateTap(60, 'kb');
+          return true;
+        }
+      }
+      return true;
+    }
     if ((typeof window.hasOpenOverlay === 'function' && window.hasOpenOverlay()) || document.querySelector('.modal:not([hidden])') || (typeof PlayMode !== 'undefined' && PlayMode.open)) return false;
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
 
@@ -2852,7 +3563,8 @@ window.Practice = (() => {
       }
       if (e.code === 'Space') {
         e.preventDefault();
-        st.running ? stopRun(false) : startRun();
+        if (st.demoPreview) stopTempoDemo({ autoStartPractice: true });
+        else st.running ? stopRun(false) : startRun();
         return true;
       }
       if (st.mode === 'wait' && e.code === 'ArrowRight') {
@@ -2905,26 +3617,35 @@ window.Practice = (() => {
     if (st.active) onKey(e, false);
   });
 
-  /* ==================== 10. 真鋼琴咪高峰多音收音（Web Audio FFT + 12 音高能量峰值） ==================== */
+  /* ==================== 10. 真鋼琴咪高峰多音收音（v88 跨平台 iPad Safari 兼容＋靜音終點＋無聲監察） ==================== */
   async function startMic() {
     const btn = $p('prMicBtn');
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('此瀏覽器唔支援咪高峰收音（請確認透過 1_Open_Web.bat 本機網址開啟）。');
+      if (window.MicHelper && !MicHelper.isSupported()) {
+        const msg = MicHelper.unsupportedReason('陪練真琴收音');
+        setFeedback('❌ ' + msg, 'err');
+        alert(msg);
         return;
       }
       if (btn) btn.textContent = '🎙 開咪中…';
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      const mh = await window.MicHelper.acquire({
+        owner: 'practice',
+        feature: '陪練真琴收音',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: stopMic
       });
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const stream = mh.stream;
+      const ctx = mh.ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 8192;
       analyser.smoothingTimeConstant = 0.25;
       src.connect(analyser);
+      mh.connectSilentSink(analyser);
 
+      st.micHandle = mh;
+      st.micSource = src;
       st.micStream = stream;
       st.micCtx = ctx;
       st.micAnalyser = analyser;
@@ -2933,6 +3654,9 @@ window.Practice = (() => {
       st.micPrevEnergy.fill(0);
       st.micHoldFrames.fill(0);
       st.micCooldown.fill(0);
+      st.micStartedAt = performance.now();
+      st.micPeakSeen = 0;
+      st.micSilenceWarned = false;
       st.micOn = true;
 
       if (btn) { btn.textContent = '🎙 真琴收音：開'; btn.classList.add('on'); }
@@ -2940,25 +3664,37 @@ window.Practice = (() => {
         st.octTolerant = true;
         $p('prOctTol').checked = true;
       }
-      setFeedback('🎙 真鋼琴收音已開啟：請對住鋼琴彈一粒音測試電平條同靈敏度', 'info');
+      const tr = stream.getAudioTracks()[0];
+      const lbl = (tr && tr.label) ? `（${tr.label}）` : '';
+      setFeedback(`🎙 真鋼琴收音已開啟${lbl}：請對住鋼琴彈一粒音測試電平條同靈敏度`, 'info');
       micLoop();
     } catch (err) {
       console.error(err);
       stopMic();
-      alert('開唔到咪高峰：' + (err.message || err));
+      const msg = window.MicHelper ? MicHelper.formatError(err, '陪練真琴收音') : ('開唔到咪高峰：' + (err.message || err));
+      setFeedback('❌ ' + msg.replace(/\n+/g, ' '), 'err');
+      alert(msg);
     }
   }
 
   function stopMic() {
     st.micOn = false;
     if (st.micRaf) { cancelAnimationFrame(st.micRaf); st.micRaf = 0; }
-    if (st.micStream) {
-      try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    if (st.micSource) { try { st.micSource.disconnect(); } catch (e) {} st.micSource = null; }
+    if (st.micHandle) {
+      try { st.micHandle.release(); } catch (e) {}
+      st.micHandle = null;
       st.micStream = null;
-    }
-    if (st.micCtx) {
-      try { st.micCtx.close(); } catch (e) {}
       st.micCtx = null;
+    } else {
+      if (st.micStream) {
+        try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        st.micStream = null;
+      }
+      if (st.micCtx) {
+        try { st.micCtx.close(); } catch (e) {}
+        st.micCtx = null;
+      }
     }
     st.micAnalyser = null;
     if ($p('prMicBtn')) { $p('prMicBtn').textContent = '🎙 真琴收音：關'; $p('prMicBtn').classList.remove('on'); }
@@ -2969,6 +3705,10 @@ window.Practice = (() => {
   function micLoop() {
     if (!st.micOn || !st.micAnalyser || !st.micCtx) return;
     st.micRaf = requestAnimationFrame(micLoop);
+
+    if (st.micCtx.state === 'suspended') {
+      try { st.micCtx.resume().catch(() => {}); } catch (e) {}
+    }
 
     const an = st.micAnalyser;
     const sr = st.micCtx.sampleRate;
@@ -2981,8 +3721,14 @@ window.Practice = (() => {
     for (let i = 0; i < tb.length; i += 4) sumSq += tb[i] * tb[i];
     const rms = Math.sqrt(sumSq / (tb.length / 4));
     st.micRms = rms;
+    if (rms > (st.micPeakSeen || 0)) st.micPeakSeen = rms;
     const lvlPct = Math.min(100, Math.round(Math.pow(rms * 14, 0.65) * 100));
     if ($p('prMicLvl')) $p('prMicLvl').style.width = lvlPct + '%';
+
+    if (!st.micSilenceWarned && st.micStartedAt && (performance.now() - st.micStartedAt) > 4200 && (st.micPeakSeen || 0) < 0.0005) {
+      st.micSilenceWarned = true;
+      setFeedback('⚠ 咪高峰已開但暫時收唔到聲：請彈響少少或向右拉高靈敏度；如用 iPad 接住 USB／藍牙裝置，請試下拔除再重開「🎙 真琴收音」', 'info');
+    }
 
     const dbFloor = -34 - (st.micSens * 0.44);
     const minRms = 0.002 + (100 - st.micSens) * 0.00018;
@@ -3107,6 +3853,10 @@ window.Practice = (() => {
   }
 
   function close() {
+    st.lastOverrun = null;
+    st.startGuard = null;
+    if (st.cal && st.cal.open) closeCalibrator();
+    if (st.demoPreview) stopTempoDemo({ silent: true });
     stopRun(true);
     stopMic();
     setPickAB(0);
@@ -3191,6 +3941,16 @@ window.Practice = (() => {
     startOneTakeExam,
     startRun,
     stopRun,
+    openCalibrator,
+    closeCalibrator,
+    startTempoDemo,
+    stopTempoDemo,
+    toggleTempoDemo,
+    get demoPreview() { return !!st.demoPreview; },
+    get latencyOffsetMs() { return st.latencyOffsetMs || 0; },
+    get latencyCalibrated() { return !!st.latencyCalibrated; },
+    setLatencyOffsetMs,
+    formatLatencyLabel,
     getSvgByBar: () => st.svgByBar,
     getSvgByNoteId: () => st.svgByNoteId,
     flashHintKeys(pitches, ms = 1450) {
@@ -3298,7 +4058,7 @@ window.Practice = (() => {
       if (typeof window.ensureSystemView === 'function') {
         window.ensureSystemView(st.loopA - 1, { force: true, loopRange: getLoopBarRange() });
       }
-      if (o.autoStart) startRun();
+      if (o.autoStart) startRun({ armGuard: !!o.fromTransition });
     },
     setPracticeSpeed,
     syncSwingUI,

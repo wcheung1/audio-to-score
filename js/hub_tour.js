@@ -54,7 +54,7 @@ window.HubTour = (() => {
     {
       id: 'memory_stage', cat: 'practice', icon: '🏆', title: '比賽背譜 6 階段全流程（遮譜盲彈＋空降點抽考）',
       fit: '比賽背譜從零到上台', needsScore: true, tourId: null,
-      desc: 'v85 老師必講原因＋鬆手續講＋6 關：築基→2A 拆拐杖無拍子機→2B 睇譜加拍子機→三步漸隱→4A/4B 全曲自由盲彈＋單左手→5A/5B 遮譜跟拍＋空降點→原速舞台全盲；達標人手確認、隨時退級！',
+      desc: 'v87 起音守衛＋延遲校準＋6 關：築基→2A 拆拐杖無拍子機→2B 睇譜加拍子機→三步漸隱→4A/4B 全曲自由盲彈＋單左手→5A/5B 遮譜跟拍＋空降點→原速舞台全盲；達標人手確認、隨時退級！',
       keywords: '背譜 盲彈 比賽 遮譜 窗簾 倒推 慢速 單左手 空降點 升級 退級 阿女',
       run: () => { if (window.MemoryStage) MemoryStage.activate(); }
     },

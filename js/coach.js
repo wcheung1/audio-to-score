@@ -952,18 +952,26 @@ window.Coach = (() => {
 
   async function toggleMicForCoach() {
     if (st.micOn) { stopMicForCoach(); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert('目前瀏覽器唔支援咪高峰（請經 1_Open_Web.bat 或 HTTPS 網址開啟）。');
+    if (window.MicHelper && !MicHelper.isSupported()) {
+      alert(MicHelper.unsupportedReason('AI 教練真琴收音'));
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const mh = await window.MicHelper.acquire({
+        owner: 'coach',
+        feature: 'AI 教練真琴收音',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: stopMicForCoach
+      });
+      const stream = mh.stream;
+      const ctx = mh.ctx;
       const src = ctx.createMediaStreamSource(stream);
       const an = ctx.createAnalyser();
       an.fftSize = 4096; an.smoothingTimeConstant = 0.25;
       src.connect(an);
+      mh.connectSilentSink(an);
+      st.micHandle = mh; st.micSource = src;
       st.micStream = stream; st.micCtx = ctx; st.micAnalyser = an;
       st.micFreqBuf = new Float32Array(an.frequencyBinCount);
       st.micTimeBuf = new Float32Array(an.fftSize);
@@ -973,6 +981,7 @@ window.Coach = (() => {
       const tickMic = () => {
         if (!st.micOn || !st.micAnalyser) return;
         st.micRaf = requestAnimationFrame(tickMic);
+        if (st.micCtx && st.micCtx.state === 'suspended') { try { st.micCtx.resume().catch(() => {}); } catch (e) {} }
         an.getFloatTimeDomainData(st.micTimeBuf);
         an.getFloatFrequencyData(st.micFreqBuf);
         let sq = 0;
@@ -1009,15 +1018,19 @@ window.Coach = (() => {
       st.micRaf = requestAnimationFrame(tickMic);
     } catch (err) {
       stopMicForCoach();
-      alert('開唔到咪高峰：' + (err.message || err));
+      alert(window.MicHelper ? MicHelper.formatError(err, 'AI 教練真琴收音') : ('開唔到咪高峰：' + (err.message || err)));
     }
   }
 
   function stopMicForCoach() {
     st.micOn = false;
     if (st.micRaf) { cancelAnimationFrame(st.micRaf); st.micRaf = 0; }
-    if (st.micStream) { try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {} st.micStream = null; }
-    if (st.micCtx) { try { st.micCtx.close(); } catch (e) {} st.micCtx = null; }
+    if (st.micSource) { try { st.micSource.disconnect(); } catch (e) {} st.micSource = null; }
+    if (st.micHandle) { try { st.micHandle.release(); } catch (e) {} st.micHandle = null; st.micStream = null; st.micCtx = null; }
+    else {
+      if (st.micStream) { try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {} st.micStream = null; }
+      if (st.micCtx) { try { st.micCtx.close(); } catch (e) {} st.micCtx = null; }
+    }
     st.micAnalyser = null;
     if ($c('coMicLvl')) $c('coMicLvl').style.width = '0%';
     if ($c('coEchoMicBtn')) { $c('coEchoMicBtn').textContent = '🎙 真琴收音：關'; $c('coEchoMicBtn').classList.remove('primary'); }

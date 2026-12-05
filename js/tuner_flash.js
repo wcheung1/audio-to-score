@@ -125,27 +125,31 @@ window.TunerFlash = (() => {
 
   async function startTunerMic() {
     if (tnr.listening) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert('此瀏覽器唔支援麥克風收音。');
+    if (window.MicHelper && !MicHelper.isSupported()) {
+      alert(MicHelper.unsupportedReason('半音調音器'));
       return;
     }
-    let stream;
+    let mh;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    } catch (e) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-      catch (err) { alert('未能開啟麥克風：' + (err.message || err)); return; }
+      mh = await window.MicHelper.acquire({
+        owner: 'tuner',
+        feature: '半音調音器',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: stopTunerMic
+      });
+    } catch (err) {
+      alert(window.MicHelper ? MicHelper.formatError(err, '半音調音器') : ('未能開啟麥克風：' + (err.message || err)));
+      return;
     }
 
-    const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AC();
-    if (ctx.state === 'suspended') try { await ctx.resume(); } catch (_) {}
+    const stream = mh.stream;
+    const ctx = mh.ctx;
     const tracker = (typeof Hum !== 'undefined' && Hum.liveTracker) ? Hum.liveTracker(ctx.sampleRate) : null;
-    if (!tracker) { stream.getTracks().forEach(t => t.stop()); alert('找不到 YIN 音高引擎'); return; }
+    if (!tracker) { mh.release(); alert('找不到 YIN 音高引擎'); return; }
 
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(2048, 1, 1);
-    const sink = ctx.createGain(); sink.gain.value = 0;
     proc.onaudioprocess = ev => {
       if (!tnr.listening) return;
       const samples = ev.inputBuffer.getChannelData(0);
@@ -161,10 +165,9 @@ window.TunerFlash = (() => {
       }
     };
     src.connect(proc);
-    proc.connect(sink);
-    sink.connect(ctx.destination);
+    mh.connectSilentSink(proc);
 
-    tnr.stream = stream; tnr.ctx = ctx; tnr.src = src; tnr.proc = proc; tnr.tracker = tracker;
+    tnr.handle = mh; tnr.stream = stream; tnr.ctx = ctx; tnr.src = src; tnr.proc = proc; tnr.tracker = tracker;
     tnr.listening = true;
     if ($tf('tnrToggleMic')) { $tf('tnrToggleMic').textContent = '■ 停止收音'; $tf('tnrToggleMic').className = 'tnr-btn live'; }
     drawTunerLoop();
@@ -173,10 +176,15 @@ window.TunerFlash = (() => {
   function stopTunerMic() {
     tnr.listening = false;
     if (tnr.rafId) { cancelAnimationFrame(tnr.rafId); tnr.rafId = 0; }
-    try { if (tnr.proc) tnr.proc.disconnect(); } catch (e) {}
+    try { if (tnr.proc) { tnr.proc.onaudioprocess = null; tnr.proc.disconnect(); } } catch (e) {}
     try { if (tnr.src) tnr.src.disconnect(); } catch (e) {}
-    try { if (tnr.stream) tnr.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
-    try { if (tnr.ctx) tnr.ctx.close(); } catch (e) {}
+    if (tnr.handle) {
+      try { tnr.handle.release(); } catch (e) {}
+      tnr.handle = null;
+    } else {
+      try { if (tnr.stream) tnr.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { if (tnr.ctx) tnr.ctx.close(); } catch (e) {}
+    }
     tnr.proc = tnr.src = tnr.stream = tnr.ctx = tnr.tracker = null;
     if ($tf('tnrToggleMic')) { $tf('tnrToggleMic').textContent = '🎙 開始聽音校準'; $tf('tnrToggleMic').className = 'tnr-btn primary'; }
   }

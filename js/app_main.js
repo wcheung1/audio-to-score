@@ -162,7 +162,7 @@ window.setPureMode=setPureMode;
 window.syncPureFloatDot=syncPureFloatDot;
 function hasOpenOverlay(){
   if(typeof PlayMode!=='undefined' && PlayMode.open) return true;
-  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
+  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .pr-cal-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
 }
 window.hasOpenOverlay=hasOpenOverlay;
 
@@ -1035,26 +1035,206 @@ let samplerReady=null;
       → 播一段無聲 <audio>，同埋設定 navigator.audioSession = playback，Safari 就當係媒體播放，唔理靜音掣。
    3. 錄完音 Safari 個聲音模式仲係「通話」（細聲、行聽筒）→ 錄完設返 playback。 */
 const AudioUnlock=(()=>{
-  let el=null;
+  let el=null, recHolds=0;
   function silentUrl(){ const sr=8000, n=1600, b=new ArrayBuffer(44+n*2), v=new DataView(b), w=(o,t)=>{ for(let i=0;i<t.length;i++) v.setUint8(o+i,t.charCodeAt(i)); };
     w(0,'RIFF'); v.setUint32(4,36+n*2,true); w(8,'WAVE'); w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2,true);
     return URL.createObjectURL(new Blob([b],{type:'audio/wav'})); }
   function session(t){ try{ if(navigator.audioSession && navigator.audioSession.type!==t) navigator.audioSession.type=t; }catch(e){} }
+  function holdRecord(){ recHolds++; if(iOS && el && !el.paused){ try{ el.pause(); }catch(e){} } session('play-and-record'); }
+  function releaseRecord(){ recHolds=Math.max(0, recHolds-1); if(recHolds===0) session('playback'); }
   const raw=()=>{ try{ return Tone.getContext().rawContext; }catch(e){ return null; } };
   const running=()=>{ const c=raw(); return !!c && c.state==='running'; };
   const iOS=/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   // 必須喺撳嘅事件入面同步咁叫（中間唔可以 await）
-  function kick(){ if(!navigator.audioSession || navigator.audioSession.type!=='play-and-record') session('playback');
-    if(iOS){ try{ if(!el){ el=document.createElement('audio'); el.setAttribute('playsinline',''); el.setAttribute('x-webkit-airplay','deny'); el.loop=true; el.preload='auto'; el.src=silentUrl(); }
+  function kick(){
+    if(recHolds<=0 && (!navigator.audioSession || navigator.audioSession.type!=='play-and-record')) session('playback');
+    if(iOS && recHolds<=0){ try{ if(!el){ el=document.createElement('audio'); el.setAttribute('playsinline',''); el.setAttribute('x-webkit-airplay','deny'); el.loop=true; el.preload='auto'; el.src=silentUrl(); }
       if(el.paused){ const p=el.play(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){} }
     try{ const p=Tone.start(); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
     try{ const c=raw(); if(c && c.state!=='running'){ const p=c.resume(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){} }
   // 等開聲，但最多等 1.5 秒（唔好卡死）
   function start(){ kick(); if(running()) return Promise.resolve(true); return Promise.race([Tone.start().then(()=>true).catch(()=>false), new Promise(r=>setTimeout(()=>r(running()),1500))]); }
-  ['pointerdown','pointerup','touchend','click','keydown'].forEach(t=>document.addEventListener(t,()=>{ if(!running() || (iOS && (!el || el.paused))) kick(); },{capture:true, passive:true}));
+  ['pointerdown','pointerup','touchend','click','keydown'].forEach(t=>document.addEventListener(t,()=>{ if(!running() || (iOS && recHolds<=0 && (!el || el.paused))) kick(); },{capture:true, passive:true}));
   document.addEventListener('visibilitychange',()=>{ if(document.hidden){ if(el) try{ el.pause(); }catch(e){} } });
-  return {kick, start, session, running, iOS};
+  return {kick, start, session, holdRecord, releaseRecord, running, iOS};
 })();
+/* ==================== v88 跨平台統一咪高峰開咪引擎（徹底解決 iPad Safari 開唔到咪／0% 無聲／互相佔用） ==================== */
+window.MicHelper = (() => {
+  let activeOwner = null; // { owner, stop }
+
+  function isIOS() {
+    return !!(typeof AudioUnlock !== 'undefined' && AudioUnlock.iOS);
+  }
+
+  function isSupported() {
+    return !!(typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+  }
+
+  function unsupportedReason(feature) {
+    const feat = feature || '咪高峰收音';
+    if (typeof location !== 'undefined' && location.protocol === 'file:') {
+      return `你目前係直接雙擊 index.html（file://）開網頁，瀏覽器安全限制禁止${feat}！請雙擊 1_Open_Web.bat 透過本機伺服器打開（iPad 請用 https:// GitHub Pages 網址）。`;
+    }
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      return isIOS()
+        ? `iPad Safari 安全限制：只可以喺 https:// 網址（例如 GitHub Pages）開啟${feat}，唔可以用 http://192.168.x.x 區網 IP 打開。`
+        : `瀏覽器安全限制：必須透過 https://（例如 GitHub Pages）或雙擊 1_Open_Web.bat（http://localhost）開啟先可以用${feat}。`;
+    }
+    return isIOS()
+      ? `呢個瀏覽器暫時唔支援網頁${feat}，請喺 iPad 使用原生 Safari 並透過 https:// 網址開啟。`
+      : `呢個瀏覽器暫時唔支援網頁${feat}，建議改用 Microsoft Edge、Chrome 或 Safari。`;
+  }
+
+  function formatError(err, feature) {
+    const feat = feature || '咪高峰';
+    const name = (err && err.name) ? String(err.name) : '';
+    const rawMsg = (err && err.message) ? String(err.message) : '';
+    const codeTag = name ? ` [${name}]` : '';
+    const ios = isIOS();
+
+    if (err && err._micUnsupported) return rawMsg || unsupportedReason(feat);
+    if (name === 'SecurityError' || (typeof window !== 'undefined' && window.isSecureContext === false)) {
+      return unsupportedReason(feat);
+    }
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return ios
+        ? `iPad Safari 未允許使用咪高峰${codeTag}：\n1. 喺網址列左邊點「大小 / AA」或「🎤 / 鎖頭」→「網站設定」→「麥克風」揀「允許」；\n2. 同時檢查 iPad「設定 → Safari → 麥克風」及「設定 → 私隱權與安全性 → 麥克風」已開啟，再重新整理試多次。`
+        : `瀏覽器未允許使用咪高峰${codeTag}：請撳網址列左邊嘅 🔒（或右邊 🎤）→「麥克風」揀「允許」再試；如仍唔得，請檢查 Windows「設定 → 私隱權與安全性 → 麥克風」有冇開啟瀏覽器權限。`;
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return ios
+        ? `iPad 暫時偵測唔到可用嘅咪高峰${codeTag}：\n1. 如果 iPad 正接住 USB-C 轉接器、電鋼琴 USB 或藍牙耳機，iPad 可能會將收音切去無咪嘅外接裝置——請先拔除 USB／暫關藍牙，試用 iPad 內置咪；\n2. 如剛開過其他錄音或通話 App，請關掉佢哋後重新整理 Safari 再試。`
+        : `電腦搵唔到可用嘅咪高峰${codeTag}：請檢查咪高峰／耳筒咪有冇插好，並喺 Windows「設定 → 系統 → 音效 → 輸入」揀返正確裝置再試。`;
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+      return ios
+        ? `iPad 咪高峰正被其他 App 或音訊通話佔用緊${codeTag}：請先關掉背景嘅 FaceTime、Zoom、語音備忘錄等 App，再重新整理 Safari 試一次。`
+        : `咪高峰正被其他程式佔用緊（例如 Zoom、Teams、WhatsApp、系統錄音機）${codeTag}：請先關閉該程式再按一次開咪。`;
+    }
+    if (name === 'OverconstrainedError') {
+      return ios
+        ? `iPad 咪高峰唔支援嚴格收音參數${codeTag}：請先拔插外接 USB／藍牙裝置，或重新整理 Safari 再試。`
+        : `揀選咗嘅咪高峰搵唔到或唔支援指定參數${codeTag}：請改返「預設咪」或重新插好再試。`;
+    }
+    return `開唔到${feat}${codeTag}：${rawMsg || String(err)}（建議檢查瀏覽器咪高峰權限或重新整理後再試）`;
+  }
+
+  function delay(ms) {
+    return new Promise(r => setTimeout(r, ms));
+  }
+
+  async function acquire(opts = {}) {
+    const owner = opts.owner || 'mic';
+    const feature = opts.feature || '咪高峰收音';
+    if (!isSupported()) {
+      const e = new Error(unsupportedReason(feature));
+      e._micUnsupported = true;
+      throw e;
+    }
+
+    // 自動釋放網頁內其他功能遺留嘅開咪（防止 iPad Safari 同一時間開兩個咪自鎖！）
+    if (activeOwner && activeOwner.owner !== owner && typeof activeOwner.stop === 'function') {
+      const prevStop = activeOwner.stop;
+      activeOwner = null;
+      try { prevStop(); } catch (e) {}
+    }
+
+    // 必須於點擊手勢內同步切換 iPadOS audioSession 為「邊播邊錄」，並預先建立／喚醒 AudioContext！
+    if (typeof AudioUnlock !== 'undefined' && AudioUnlock.holdRecord) {
+      AudioUnlock.holdRecord();
+    } else if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) {
+      AudioUnlock.session('play-and-record');
+    }
+
+    const needContext = opts.needContext !== false;
+    let ctx = null;
+    if (needContext) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        ctx = new AC();
+        try { if (ctx.state !== 'running') ctx.resume().catch(() => {}); } catch (e) {}
+      }
+    }
+
+    const ec = !!opts.echoCancellation;
+    const devId = opts.deviceId ? String(opts.deviceId) : '';
+    const tiers = [];
+    if (devId) {
+      tiers.push({ audio: { deviceId: { ideal: devId }, echoCancellation: ec, noiseSuppression: false, autoGainControl: false } });
+    }
+    tiers.push({ audio: { echoCancellation: ec, noiseSuppression: false, autoGainControl: false } });
+    tiers.push({ audio: { echoCancellation: ec } });
+    tiers.push({ audio: true });
+
+    let stream = null;
+    let lastErr = null;
+    for (let i = 0; i < tiers.length; i++) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(tiers[i]);
+        break;
+      } catch (err) {
+        lastErr = err;
+        const n = (err && err.name) || '';
+        if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') break;
+        // iPadOS 由 playback 切換去 play-and-record 時偶爾需短暫等 CoreAudio 完成切換
+        if (isIOS() && i < tiers.length - 1) {
+          if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('play-and-record');
+          await delay(90);
+        }
+      }
+    }
+
+    if (!stream) {
+      if (ctx) { try { ctx.close().catch(() => {}); } catch (e) {} }
+      if (typeof AudioUnlock !== 'undefined' && AudioUnlock.releaseRecord) AudioUnlock.releaseRecord();
+      else if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('playback');
+      throw lastErr || new Error('無法開啟麥克風');
+    }
+
+    if (ctx && ctx.state !== 'running') {
+      try { await ctx.resume(); } catch (e) {}
+    }
+
+    const sinks = [];
+    let released = false;
+    const handle = {
+      stream,
+      ctx,
+      // WebKit / iPad Safari 必須將 AnalyserNode / ScriptProcessor 駁去靜音 Gain(0)→destination 先會實時吐出音訊！
+      connectSilentSink(node) {
+        if (!ctx || !node) return null;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        node.connect(g);
+        g.connect(ctx.destination);
+        sinks.push(g);
+        return g;
+      },
+      release() {
+        if (released) return;
+        released = true;
+        for (const g of sinks) { try { g.disconnect(); } catch (e) {} }
+        sinks.length = 0;
+        try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        if (ctx && ctx.state !== 'closed') {
+          try { ctx.close().catch(() => {}); } catch (e) {}
+        }
+        if (activeOwner && activeOwner.owner === owner) activeOwner = null;
+        if (typeof AudioUnlock !== 'undefined' && AudioUnlock.releaseRecord) AudioUnlock.releaseRecord();
+        else if (typeof AudioUnlock !== 'undefined' && AudioUnlock.session) AudioUnlock.session('playback');
+      }
+    };
+
+    activeOwner = {
+      owner,
+      stop: typeof opts.stopPrev === 'function' ? opts.stopPrev : () => handle.release()
+    };
+    return handle;
+  }
+
+  return { isIOS, isSupported, unsupportedReason, formatError, acquire };
+})();
+
 let pianoFilter=null, pianoMakeup=null, pianoLimiter=null;
 function resetPianoFilter(hz=12000){
   if(!pianoFilter) return;
@@ -1428,9 +1608,9 @@ function seekQ(q){ if(!S.arr) return; q=Math.max(0,Math.min(q,S.mode==='score'?p
   else { const ticks=S.mode==='score'?q*T().PPQ:Math.max(0,S.an.tOf(q))*T().PPQ; T().ticks=Math.round(ticks); if(S.mode==='score' && S.arr){ const tm=(window.Practice&&Practice.running)?1:exprTempoMultAtQ(q, S.arr); try{ T().bpm.value=S.arr.bpm*S.speed*tm; }catch(e){} } if(sampler) sampler.releaseAll(); Inst.releaseAll(); resetPianoFilter(12000); }
   if(window.DemoMixer) DemoMixer.syncSeek(q);
   S.hl=-1; }
-async function play(){ if(!S.arr) return;
+async function play(startAtAudioTime){ if(!S.arr) return;
   if(S.mode==='audio'){ audioEl.playbackRate=S.speed; await audioEl.play(); }
-  else { await ensureSampler(); applyPianoVol(); if(window.MidiSoundPref) MidiSoundPref.applyToneMute(); if(S.mode==='score') await ensureParts(); if(!part) buildPart(); T().start(); if(S.mode==='score' && window.DemoMixer) DemoMixer.syncStart(curQ(), S.speed); }
+  else { await ensureSampler(); applyPianoVol(); if(window.MidiSoundPref) MidiSoundPref.applyToneMute(); if(S.mode==='score') await ensureParts(); if(!part) buildPart(); if(typeof startAtAudioTime==='number' && isFinite(startAtAudioTime)) T().start(startAtAudioTime); else T().start(); if(S.mode==='score' && window.DemoMixer) DemoMixer.syncStart(curQ(), S.speed); }
   S.playing=true; $('btnPlay').textContent='❚❚'; syncPureFloatDot(); }
 function pause(){ if(S.mode==='audio') audioEl.pause(); else { T().pause(); if(sampler) sampler.releaseAll(); Inst.releaseAll(); resetPianoFilter(12000); }
   if(window.DemoMixer) DemoMixer.syncPause();
@@ -3099,17 +3279,15 @@ const HumUI=(()=>{
     if(tier===1) return {audio:{echoCancellation:ec, noiseSuppression:false, autoGainControl:false}};
     return {audio:true};
   }
+  let humMicHandle=null;
   async function getHumStream(){
-    let lastErr=null;
-    for(const tier of [0,1,2]){
-      try{ return await navigator.mediaDevices.getUserMedia(micConstraints(tier)); }
-      catch(err){
-        lastErr=err;
-        const n=err&&err.name||'';
-        if(n==='NotAllowedError'||n==='PermissionDeniedError'||n==='SecurityError') break;
-      }
-    }
-    throw lastErr || new Error('無法開啟麥克風');
+    const id=$('hmMic')?$('hmMic').value:'', ec=!!($('hmBack')&&$('hmBack').value) && !($('hmPhones')&&$('hmPhones').checked);
+    if(humMicHandle){ try{ humMicHandle.release(); }catch(e){} humMicHandle=null; }
+    humMicHandle=await window.MicHelper.acquire({
+      owner:'hum', feature:'哼歌收音', deviceId:id, echoCancellation:ec, needContext:false,
+      stopPrev:()=>{ try{ stopTest(); }catch(e){} try{ release(); }catch(e){} }
+    });
+    return humMicHandle.stream;
   }
   let tnrSmooth=0, refOsc=null, refTimer=null;
   function updateTunerGauge(midiVal){
@@ -3168,15 +3346,9 @@ const HumUI=(()=>{
       refTimer=setTimeout(()=>stopRefTone(), 1350);
     }catch(e){ stopRefTone(); }
   }
-  function micErr(err){ const n=err&&err.name||'';
-    if(n==='NotAllowedError'||n==='PermissionDeniedError') return '瀏覽器冇俾用咪：撳網址列左邊嘅 🔒（或者右邊有斜線嘅 🎤）→「麥克風」揀「允許」，再撳一次。仲係唔得：Windows「設定 → 私隱權與安全性 → 麥克風」打開「麥克風存取」同「讓桌面應用程式存取麥克風」。';
-    if(n==='NotFoundError'||n==='DevicesNotFoundError') return '搵唔到咪：檢查有冇插好；Windows「設定 → 系統 → 音效 → 輸入」揀返個咪，再撳「🎙 測試咪」。';
-    if(n==='NotReadableError'||n==='TrackStartError'||n==='AbortError') return '個咪俾其他程式用緊（例如 Zoom、Teams、WhatsApp、錄音程式），或者 Windows 鎖住咗：關咗佢哋再試，或者喺上面揀另一個咪。';
-    if(n==='OverconstrainedError') return '揀咗嘅咪而家搵唔到（可能拔咗），改返「預設」再試。';
-    if(n==='SecurityError' || !window.isSecureContext) return '要用 https（GitHub Pages）或者雙擊 1_Open_Web.bat（http://localhost）開先用到咪。';
-    return '開唔到咪：'+(err&&err.message||err); }
-  function micSupported(){ if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return true;
-    status(window.isSecureContext?'呢個瀏覽器唔支援用咪，試下 Chrome / Edge / Safari。':'要用 https（GitHub Pages）或者雙擊 1_Open_Web.bat（http://localhost）開先用到咪。'); return false; }
+  function micErr(err){ return window.MicHelper ? window.MicHelper.formatError(err, '哼歌收音') : ('開唔到咪：'+(err&&err.message||err)); }
+  function micSupported(){ if(window.MicHelper ? window.MicHelper.isSupported() : (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return true;
+    status(window.MicHelper ? window.MicHelper.unsupportedReason('哼歌收音') : '呢個瀏覽器唔支援用咪。'); return false; }
   async function listMics(){ if(!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
     try{ const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'); const sel=$('hmMic'), cur=sel.value||localStorage.getItem('os.mic')||'';
       sel.innerHTML='<option value="">預設（系統揀嗰個）</option>'+ds.filter(d=>d.deviceId && d.deviceId!=='default' && d.deviceId!=='communications').map((d,i)=>`<option value="${d.deviceId}">${(d.label||('咪 '+(i+1))).replace(/</g,'&lt;')}</option>`).join('');
@@ -3184,8 +3356,8 @@ const HumUI=(()=>{
       if(!ds.length) $('hmMicMsg').textContent='部機搵唔到任何咪。'; }catch(e){} }
   let test=null;
   async function micTest(){ if(test){ stopTest(); return; } if(!micSupported()) return; stopPreview(); stopRefTone();
-    try{ ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); await ctx.resume(); AudioUnlock.session('play-and-record');
-      const st=await getHumStream(); await listMics();
+    try{ ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume().catch(()=>{});
+      const st=await getHumStream(); if(ctx.state!=='running') try{ await ctx.resume(); }catch(_){} await listMics();
       const src=ctx.createMediaStreamSource(st), an=ctx.createAnalyser(), mute=ctx.createGain(); mute.gain.value=0; an.fftSize=2048; src.connect(an); an.connect(mute); mute.connect(ctx.destination); const buf=new Float32Array(an.fftSize), lt=Hum.liveTracker(ctx.sampleRate);
       const tr=st.getAudioTracks()[0]; test={st, src, an, mute, t0:performance.now(), peak:0, raf:0, warned:false};
       $('hmMicTest').textContent='■ 停止測試'; $('hmMicMsg').textContent=`用緊：${tr&&tr.label||'預設咪'} — 唱一聲「啦」睇下面準星`;
@@ -3201,8 +3373,8 @@ const HumUI=(()=>{
         test.raf=requestAnimationFrame(loop); };
       loop();
     }catch(err){ console.warn(err); stopTest(); $('hmMicMsg').textContent=micErr(err); status(micErr(err)); if($('hmMicHelp')) $('hmMicHelp').hidden=false; } }
-  function stopTest(){ if(!test){ $('hmMicTest').textContent='🎙 測試咪'; return; } cancelAnimationFrame(test.raf); try{ test.src.disconnect(); if(test.mute) test.mute.disconnect(); }catch(e){} test.st.getTracks().forEach(t=>t.stop()); test=null;
-    $('hmMicTest').textContent='🎙 測試咪'; $('hmLvl').style.width='0'; updateTunerGauge(NaN); AudioUnlock.session('playback'); }
+  function stopTest(){ if(!test){ $('hmMicTest').textContent='🎙 測試咪'; return; } cancelAnimationFrame(test.raf); try{ test.src.disconnect(); if(test.mute) test.mute.disconnect(); }catch(e){} if(humMicHandle){ try{ humMicHandle.release(); }catch(e){} humMicHandle=null; } else { try{ test.st.getTracks().forEach(t=>t.stop()); }catch(e){} } test=null;
+    $('hmMicTest').textContent='🎙 測試咪'; $('hmLvl').style.width='0'; updateTunerGauge(NaN); }
   /* ---------- 錄音 ---------- */
   async function start(){
     if(!micSupported()) return;
@@ -3210,8 +3382,8 @@ const HumUI=(()=>{
     const bpm=readSettings(); beatDots();
     stopRefTone();
     try{
-      ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); await ctx.resume(); AudioUnlock.session('play-and-record');
-      stream=await getHumStream(); listMics();
+      ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume().catch(()=>{});
+      stream=await getHumStream(); if(ctx.state!=='running') try{ await ctx.resume(); }catch(_){} listMics();
     }catch(err){ console.warn(err); status(micErr(err)); $('hmMicMsg').textContent=micErr(err); if($('hmMicHelp')) $('hmMicHelp').hidden=false; return; }
     recSR=ctx.sampleRate; chunks=[]; ts0=null; frames=[]; result=null; $('hmResult').hidden=true; source='mic'; upFile=null;
     live=Hum.liveTracker(recSR);
@@ -3260,7 +3432,7 @@ const HumUI=(()=>{
     if(state==='rec' && ctx.currentTime-T1>300){ stop(); status('錄咗 5 分鐘，自動停止。'); }
   }
   function release(){ clearInterval(clickTimer); clickTimer=null; if(back){ try{ Inst.releaseAll(); sampler&&sampler.releaseAll(); }catch(e){} }
-    try{ srcNode&&srcNode.disconnect(); node&&node.disconnect(); }catch(e){} if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; AudioUnlock.session('playback'); }
+    try{ srcNode&&srcNode.disconnect(); node&&node.disconnect(); }catch(e){} if(humMicHandle){ try{ humMicHandle.release(); }catch(e){} humMicHandle=null; } else if(stream){ stream.getTracks().forEach(t=>t.stop()); } stream=null; }
   async function stop(){
     if(state!=='count' && state!=='rec') return;
     const was=state; state='busy'; release(); $('hmStop').hidden=true; $('hmRec').hidden=false;

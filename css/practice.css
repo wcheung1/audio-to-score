@@ -543,3 +543,176 @@ body.practicing.pr-running .pr-float-dock{
   color:#fffbeb !important;
   box-shadow:0 0 12px rgba(251,191,36,.55);
 }
+
+/* ==================== v86 拍子延遲校準器（Middle C 對拍）＋ 示範跟拍預聽 ==================== */
+#prDemoTempoBtn.on,
+.ms-btn.demo-on,
+.ms-pure-pill button.ms-pure-demo.on {
+  background: linear-gradient(135deg, #0284c7, #0f766e) !important;
+  border-color: #7dd3fc !important;
+  color: #ffffff !important;
+  font-weight: 800;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
+}
+#prCalBtn.calibrated,
+.ms-btn.cal-ok {
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+.pr-cal-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 135;
+  background: rgba(5, 10, 18, 0.72);
+  backdrop-filter: blur(5px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.pr-cal-modal[hidden] { display: none !important; }
+.pr-cal-card {
+  width: min(540px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: linear-gradient(160deg, #0f1c2b, #102725);
+  border: 1.5px solid rgba(56, 189, 248, 0.62);
+  border-radius: 16px;
+  padding: 20px 22px;
+  color: #f1f5f9;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pr-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pr-cal-head h3 {
+  margin: 0;
+  font-size: 17.5px;
+  color: #7dd3fc;
+}
+.pr-cal-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+.pr-cal-beats {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.pr-cal-dot {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.7);
+  color: #94a3b8;
+  font-size: 17px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  transition: transform 0.08s ease, background 0.08s ease, border-color 0.08s ease;
+}
+.pr-cal-dot.on {
+  transform: scale(1.16);
+  background: #38bdf8;
+  border-color: #e0f2fe;
+  color: #082f49;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
+}
+.pr-cal-dot.on.downbeat {
+  background: #fbbf24;
+  border-color: #fef3c7;
+  color: #451a03;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.9);
+}
+.pr-cal-phase {
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fde68a;
+  min-height: 22px;
+}
+.pr-cal-pad {
+  width: 100%;
+  padding: 15px 14px;
+  border-radius: 12px;
+  border: 2px dashed rgba(127, 240, 207, 0.55);
+  background: rgba(16, 185, 129, 0.14);
+  color: #d1fae5;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s, background 0.12s;
+}
+.pr-cal-pad:active,
+.pr-cal-pad.hit {
+  transform: scale(0.985);
+  background: rgba(16, 185, 129, 0.42);
+  border-color: #6ee7b7;
+  color: #ffffff;
+}
+.pr-cal-taps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  min-height: 24px;
+}
+.pr-cal-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #a7f3d0;
+}
+.pr-cal-chip.warn {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+.pr-cal-result {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  color: #ecfdf5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pr-cal-result[hidden] { display: none !important; }
+.pr-cal-manual {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 12.5px;
+}
+.pr-cal-manual input[type="range"] { flex: 1 1 160px; }
+.pr-cal-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.pr-cal-actions .pr-btn {
+  padding: 7px 14px;
+  font-size: 13px;
+}

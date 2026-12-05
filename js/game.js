@@ -1290,23 +1290,30 @@ window.PianoGame = (() => {
 
   async function startMic() {
     const btn = $g('gmMicBtn');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert('此瀏覽器唔支援咪高峰收音（請經由 1_Open_Web.bat 本機網址開啟）。');
+    if (window.MicHelper && !MicHelper.isSupported()) {
+      alert(MicHelper.unsupportedReason('鋼琴遊戲真琴收音'));
       return;
     }
     try {
       if (btn) btn.textContent = '🎙 開咪中…';
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      const mh = await window.MicHelper.acquire({
+        owner: 'game',
+        feature: '鋼琴遊戲真琴收音',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: stopMic
       });
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const stream = mh.stream;
+      const ctx = mh.ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 4096;
       analyser.smoothingTimeConstant = 0.22;
       src.connect(analyser);
+      mh.connectSilentSink(analyser);
 
+      st.micHandle = mh;
+      st.micSource = src;
       st.micStream = stream;
       st.micCtx = ctx;
       st.micAnalyser = analyser;
@@ -1326,20 +1333,28 @@ window.PianoGame = (() => {
       st.micTimer = setInterval(micTick, 36);
     } catch (err) {
       stopMic();
-      alert('開唔到咪高峰：' + (err.message || err));
+      alert(window.MicHelper ? MicHelper.formatError(err, '鋼琴遊戲真琴收音') : ('開唔到咪高峰：' + (err.message || err)));
     }
   }
 
   function stopMic() {
     st.micOn = false;
     if (st.micTimer) { clearInterval(st.micTimer); st.micTimer = 0; }
-    if (st.micStream) {
-      try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    if (st.micSource) { try { st.micSource.disconnect(); } catch (e) {} st.micSource = null; }
+    if (st.micHandle) {
+      try { st.micHandle.release(); } catch (e) {}
+      st.micHandle = null;
       st.micStream = null;
-    }
-    if (st.micCtx) {
-      try { st.micCtx.close(); } catch (e) {}
       st.micCtx = null;
+    } else {
+      if (st.micStream) {
+        try { st.micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        st.micStream = null;
+      }
+      if (st.micCtx) {
+        try { st.micCtx.close(); } catch (e) {}
+        st.micCtx = null;
+      }
     }
     st.micAnalyser = null;
     if ($g('gmMicBtn')) { $g('gmMicBtn').textContent = '🎙 真琴收音：關'; $g('gmMicBtn').classList.remove('on'); }
@@ -1348,6 +1363,7 @@ window.PianoGame = (() => {
 
   function micTick() {
     if (!st.micOn || !st.micAnalyser || !st.micCtx || !st.open) return;
+    if (st.micCtx.state === 'suspended') { try { st.micCtx.resume().catch(() => {}); } catch (e) {} }
     const an = st.micAnalyser;
     const sr = st.micCtx.sampleRate;
     const binHz = sr / an.fftSize;
