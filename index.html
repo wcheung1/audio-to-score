@@ -31,6 +31,8 @@
 <link rel="stylesheet" href="css/tuner_flash.css">
 <link rel="stylesheet" href="css/setlist_pdf.css">
 <link rel="stylesheet" href="css/hub_tour.css">
+<link rel="stylesheet" href="css/ghost_hands.css">
+<link rel="stylesheet" href="css/memory_stage.css">
 </head>
 <body>
 <div class="app">
@@ -117,7 +119,7 @@
           <button data-exp="abc">ABC 記譜 (.abc)<small>純文字樂譜格式</small></button>
         </div>
       </div>
-      <button class="btn" id="btnGuide" title="Music Editor v71 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
+      <button class="btn" id="btnGuide" title="Music Editor v85 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
     </div>
   </header>
   <div class="sl-tabbar" id="slTabBar" hidden></div>
@@ -231,7 +233,7 @@
     <div class="overlay" id="empty">
       <div class="card" style="max-width:780px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <h2 style="margin:0">👋 歡迎使用 Music Editor v71（哼歌 Tuner 準星＋0.3秒穩態取音・裝飾音陪練・正音粵語）</h2>
+          <h2 style="margin:0">👋 歡迎使用 Music Editor v85（廣東話老師必講重彈原因・彈琴中斷鬆手自動續講・畫面一鍵重聽上句）</h2>
           <button type="button" class="btn primary" id="btnEmptyOpenHub">🏠 打開「我要做乜？」主控台</button>
         </div>
         <p style="margin:6px 0 4px">唔使記掣喺邊！先揀你而家最想做嘅事，或者直接喺下面拖入音頻／樂譜檔：</p>
@@ -272,6 +274,7 @@
       <button class="mini" id="zoomOut" title="縮細">－</button>
       <button class="mini" id="zoomIn" title="放大">＋</button>
       <button class="mini" id="names" title="跌落音符上面顯示：指法 / 音名 / 無">標示：指法</button>
+      <button class="mini" id="btnGhostRoll" title="v72 按需召喚半透明俯視導引雙手＋琴鍵 1–5 指法（快捷鍵 F2 或 `；Shift+撳可切換雙手／只顯示琴鍵數字）">👐 示範手：關</button>
     </div>
   </section>
 
@@ -289,6 +292,7 @@
     <span class="tstat" id="tstat"></span>
     <div class="spacer"></div>
     <span class="mutewrap"><button class="mini" id="btnMute" title="播放邊幾種樂器：例如淨係聽左手、或者熄咗某一種樂器" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🎚<span class="mtxt"> 播邊啲</span></button><div class="mutepop" id="mutePop" hidden></div></span>
+    <button class="mini" id="btnMuteMidi" title="v75 一鍵靜音全部電腦 MIDI 琴聲（只保留廣東話老師旁白同你部真鋼琴聲，全模式永久記憶）" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🎹 MIDI聲：開</button>
     <button class="mini" id="btnSnd" title="測試聲音：iPad / iPhone 冇聲就撳呢個" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🔊 測試聲音</button>
     <span class="kbnav" title="下面琴鍵顯示邊一段：◀ ▶ 移低 / 移高一個八度，－ ＋ 少啲 / 多啲琴鍵（琴鍵會肥啲 / 瘦啲）。揀譜上嘅音，琴鍵會自動跟去嗰個音域。">琴鍵 <button class="tbtn" id="kbL">◀</button><b id="kbRange">—</b><button class="tbtn" id="kbR">▶</button><button class="tbtn" id="kbLess" title="少啲琴鍵（每粒肥啲，易撳）">－</button><button class="tbtn" id="kbMore" title="多啲琴鍵">＋</button></span>
     <button class="mini" id="btnRoll" title="跌落音符嗰個黑色框：顯示 → 只要琴鍵 → 全部收埋（俾多啲位睇譜、改譜）" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">跌落音符：顯示</button>
@@ -811,6 +815,8 @@
 <script src="js/tuner_flash.js"></script>
 <script src="js/setlist_pdf.js"></script>
 <script src="js/hub_tour.js"></script>
+<script src="js/ghost_hands.js"></script>
+<script src="js/memory_stage.js"></script>
 <script src="js/guide.js"></script>
 </body>
 </html>

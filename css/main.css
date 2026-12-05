@@ -516,3 +516,6 @@ body.roll-keys .roll .legend, body.roll-keys .roll .roll-hint{display:none}
 .hm-mic-help b{color:#7c2d12}
 .hm-mic-help ol{margin:4px 0 2px;padding-left:18px}
 .hm-mic-help li{margin:2px 0}
+
+/* v75 全域靜音電腦 MIDI（淨聽真琴＋廣東話老師旁白）按鈕亮燈 */
+#btnMuteMidi.muted{background:#92400e !important;border-color:#fbbf24 !important;color:#fef3c7 !important;font-weight:700}

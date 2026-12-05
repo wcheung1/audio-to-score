@@ -1,0 +1,158 @@
+/* ==================== v72 半透明俯視導引雙手 ＋ 琴鍵 1–5 指法直顯 (css/ghost_hands.css) ==================== */
+
+/* 按需召喚「底欄快顯」（gh-peek）：喺 99% 全螢幕純淨模式或收起跌落音符時，淨係彈出精簡底部鋼琴鍵＋雙手動畫，絕唔彈出雜亂頂欄！ */
+html body.pure-mode.gh-peek .roll {
+  display: block !important;
+  border-top: 2px solid rgba(52, 211, 153, 0.7);
+  box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.45);
+}
+html body.pure-mode.gh-peek .app {
+  grid-template-rows: minmax(0, 1fr) 172px !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+}
+html body.roll-off.gh-peek {
+  --rollrow: 172px !important;
+}
+html body.roll-off.gh-peek .roll {
+  display: block !important;
+  border-top: 2px solid rgba(52, 211, 153, 0.7);
+}
+html body.pure-mode.gh-peek .pure-float {
+  bottom: 182px !important;
+}
+html body.pure-mode.gh-peek .pr-float-dock {
+  bottom: 182px !important;
+}
+html body.pure-mode.gh-peek .pr-copilot-toast,
+html body.roll-off.gh-peek .pr-copilot-toast {
+  bottom: 224px !important;
+}
+html body.pure-mode.gh-peek .pr-voice-caption,
+html body.roll-off.gh-peek .pr-voice-caption {
+  bottom: 228px !important;
+}
+html body.gh-peek .roll .legend {
+  top: 4px;
+  left: 10px;
+  font-size: 11px;
+  background: rgba(15, 20, 26, 0.72);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+html body.gh-peek .roll .roll-hint {
+  top: 4px;
+  right: 10px;
+}
+html body.gh-peek .roll .roll-hint #zoomOut,
+html body.gh-peek .roll .roll-hint #zoomIn {
+  display: none;
+}
+
+/* 滾動區示範手按鈕狀態 */
+#btnGhostRoll.on {
+  background: #14533f !important;
+  border-color: #34d399 !important;
+  color: #e6fff7 !important;
+  font-weight: 700;
+}
+
+/* iPad / 平板側邊一鍵召喚 Fast Key（家長坐喺阿女旁邊一篤即彈出、一篤即收返全螢幕） */
+.gh-side-fab {
+  position: fixed;
+  right: 0;
+  top: 56%;
+  transform: translateY(-50%);
+  z-index: 96;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 46px;
+  min-height: 54px;
+  padding: 8px 9px 8px 11px;
+  border-radius: 15px 0 0 15px;
+  border: 1px solid rgba(127, 240, 207, 0.45);
+  border-right: 0;
+  background: rgba(15, 36, 33, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #d7fff2;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  box-shadow: -3px 4px 16px rgba(0, 0, 0, 0.34);
+  opacity: 0.62;
+  transition: opacity 0.16s, background 0.16s, transform 0.14s, box-shadow 0.16s;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.gh-side-fab .gh-fab-ico {
+  font-size: 20px;
+  line-height: 1;
+}
+.gh-side-fab .gh-fab-txt {
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.gh-side-fab:hover,
+.gh-side-fab:active {
+  opacity: 0.98;
+  background: rgba(18, 86, 68, 0.92);
+}
+.gh-side-fab.on {
+  opacity: 0.96;
+  background: linear-gradient(135deg, rgba(16, 138, 107, 0.94), rgba(14, 116, 144, 0.94));
+  border-color: #6ee7b7;
+  color: #ffffff;
+  box-shadow: -4px 4px 20px rgba(31, 181, 143, 0.48);
+}
+.gh-side-fab[hidden] {
+  display: none !important;
+}
+
+/* 短暫浮動提示（切換示範手時 1.5 秒自動淡出，唔阻睇譜） */
+.gh-toast {
+  position: fixed;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 120;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(11, 24, 32, 0.88);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #e6fff7;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  white-space: nowrap;
+}
+.gh-toast.show {
+  opacity: 1;
+}
+
+/* 陪練列與 AI 鋼琴教練按鈕亮燈 */
+#prGhostBtn.on,
+#prAllFingersBtn.on,
+#coEchoHandsBtn.on,
+#coChainHandsBtn.on {
+  background: #14533f;
+  border-color: #34d399;
+  color: #e6fff7;
+  font-weight: 700;
+}
+
+@media print {
+  .gh-side-fab,
+  .gh-toast {
+    display: none !important;
+  }
+}

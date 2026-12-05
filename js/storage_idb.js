@@ -9,7 +9,7 @@ window.AppStorage = (() => {
   const DB_NAME = 'MusicEditorBigStore';
   const DB_VER = 1;
   const STORE = 'kv';
-  const BIG_PREFIXES = ['os.songcraft.snaps.'];
+  const BIG_PREFIXES = ['os.songcraft.snaps.', 'os.memStage.v76.'];
   const BIG_KEYS = new Set([
     'os.styleLib',
     'os.assess.history.v1',

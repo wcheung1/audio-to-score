@@ -262,7 +262,7 @@ body.practicing .prbar{
   left:50%;
   top:42%;
   transform:translate(-50%,-50%);
-  z-index:95;
+  z-index:125;
   background:rgba(14,29,28,.88);
   border:2px solid #1fb58f;
   border-radius:18px;
@@ -428,54 +428,49 @@ body.practicing.pr-running .pr-float-dock{
 .pr-fl-btn.on{ background:#1fb58f; border-color:#34d399; color:#04241b; }
 .pr-fl-btn:disabled{ opacity:.4; pointer-events:none; }
 
-/* 智能副駕駛非打擾建議浮窗（左下快控上方） */
+/* 智能副駕駛極簡單行建議膠囊（v75：刪走「繼續」掣，繼續彈即自動淡出，絕唔遮下面鋼琴鍵） */
 .pr-copilot-toast{
   position:fixed;
   left:12px;
-  bottom:58px;
+  bottom:52px;
   z-index:89;
-  display:flex;
+  display:inline-flex;
   align-items:center;
-  gap:8px;
-  flex-wrap:wrap;
-  max-width:min(490px, calc(100vw - 24px));
-  padding:9px 12px;
-  border-radius:12px;
+  gap:6px;
+  flex-wrap:nowrap;
+  white-space:nowrap;
+  max-width:calc(100vw - 24px);
+  padding:4px 7px 4px 10px;
+  border-radius:999px;
   border:1px solid rgba(251,191,36,.58);
-  background:rgba(28,25,18,.92);
+  background:rgba(28,25,18,.90);
   backdrop-filter:blur(8px);
   -webkit-backdrop-filter:blur(8px);
   color:#fef3c7;
-  font-size:12.5px;
-  box-shadow:0 10px 28px rgba(0,0,0,.48);
-  animation:prToastIn .2s ease-out;
+  font-size:12px;
+  line-height:1.2;
+  box-shadow:0 6px 20px rgba(0,0,0,.44);
+  animation:prToastIn .18s ease-out;
 }
 .pr-copilot-toast[hidden]{ display:none !important; }
 @keyframes prToastIn{
-  from{ opacity:0; transform:translateY(8px); }
+  from{ opacity:0; transform:translateY(6px); }
   to{ opacity:1; transform:translateY(0); }
 }
-.pr-copilot-toast .pr-cp-msg{ font-weight:600; line-height:1.35; }
+.pr-copilot-toast .pr-cp-msg{ font-weight:700; overflow:hidden; text-overflow:ellipsis; }
 .pr-copilot-toast .pr-cp-yes{
   border:1px solid #34d399;
   background:#1fb58f;
   color:#04241b;
-  border-radius:8px;
-  padding:5px 10px;
-  font-size:12px;
+  border-radius:999px;
+  padding:3px 9px;
+  font-size:11.5px;
   font-weight:800;
   cursor:pointer;
+  flex:none;
 }
 .pr-copilot-toast .pr-cp-yes:hover{ background:#29c79f; }
-.pr-copilot-toast .pr-cp-no{
-  border:1px solid rgba(255,255,255,.22);
-  background:rgba(255,255,255,.08);
-  color:#e2e8f0;
-  border-radius:8px;
-  padding:5px 9px;
-  font-size:12px;
-  cursor:pointer;
-}
+.pr-fl-btn.warn-on{ background:#b45309; border-color:#fbbf24; color:#fffbeb; }
 
 /* ==================== v62 廣東話老師語音旁白字幕氣泡 ==================== */
 .pr-voice-caption{
@@ -503,5 +498,48 @@ body.practicing.pr-running .pr-float-dock{
   animation:prToastIn .18s ease-out;
 }
 .pr-voice-caption[hidden]{ display:none !important; }
-.pr-vc-ico{ font-size:16px; line-height:1; }
+.pr-voice-caption.interrupted{
+  border-color:rgba(251,191,36,.78);
+  background:rgba(36,24,10,.92);
+  color:#fef3c7;
+}
+.pr-vc-ico{ font-size:16px; line-height:1; flex:none; }
+.pr-vc-tag{
+  font-size:11px;
+  font-weight:800;
+  padding:2px 7px;
+  border-radius:999px;
+  background:rgba(251,191,36,.22);
+  border:1px solid rgba(251,191,36,.6);
+  color:#fde68a;
+  white-space:nowrap;
+  flex:none;
+}
 .pr-vc-txt{ overflow-wrap:anywhere; }
+.pr-vc-play{
+  pointer-events:auto;
+  flex:none;
+  border:1px solid rgba(52,211,153,.72);
+  background:#1fb58f;
+  color:#04241b;
+  border-radius:999px;
+  padding:3px 10px;
+  font-size:11.5px;
+  font-weight:800;
+  cursor:pointer;
+  white-space:nowrap;
+  touch-action:manipulation;
+}
+.pr-vc-play:hover{ background:#34d399; }
+.pr-voice-caption.interrupted .pr-vc-play{
+  background:#f59e0b;
+  border-color:#fde68a;
+  color:#1c1917;
+}
+.pr-fl-btn.has-pending,
+#prVoiceReplay.has-pending{
+  background:#b45309 !important;
+  border-color:#fde68a !important;
+  color:#fffbeb !important;
+  box-shadow:0 0 12px rgba(251,191,36,.55);
+}

@@ -90,7 +90,9 @@ function applyFingerMode(mode){
   }
   const nm={smart:'原譜＋智能重點提示',all:'原譜＋全曲逐音補齊（每粒音 1–5）',orig:'只顯示原譜指法',off:'唔顯示'}[S.show.fingerMode]||S.show.fingerMode;
   $('tstat').textContent=`指法顯示：${nm}`;
+  if(window.GhostHands && GhostHands.syncAllButtons) GhostHands.syncAllButtons();
 }
+window.applyFingerMode=applyFingerMode;
 if($('fingerMode')){
   $('fingerMode').value=S.show.fingerMode||'smart';
   $('fingerMode').onchange=e=>applyFingerMode(e.target.value);
@@ -160,7 +162,7 @@ window.setPureMode=setPureMode;
 window.syncPureFloatDot=syncPureFloatDot;
 function hasOpenOverlay(){
   if(typeof PlayMode!=='undefined' && PlayMode.open) return true;
-  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
+  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
 }
 window.hasOpenOverlay=hasOpenOverlay;
 
@@ -438,7 +440,7 @@ function trackZh(name,program){ const n=(name||'').trim(); if(TRK_ZH[n]) return 
 function loadTracks(tracks, keepArr){
   S.scratch=false; $('modeSeg').querySelector('[data-mode=raw]').disabled=false;
   if(!keepArr && S.arr){ S.arr.parts=(S.arr.parts||[]).filter(p=>!p.user); delete S.arr.clefs; }
-  if(!keepArr){ S.mute=new Set(); if($('btnMute')) $('btnMute').innerHTML='🎚<span class="mtxt"> 播邊啲</span>'; S.kbView=null; S.arrMelody=null; S.chordOverride=null; S.chordB=null; S.marks={}; S.keyCh={}; S.layout={bars:S.layout.bars||0, lines:{}};
+  if(!keepArr){ S.mute=new Set(); if($('btnMute')) $('btnMute').innerHTML='🎚<span class="mtxt"> 播邊啲</span>'; S.kbView=null; S.kbManual=false; S.arrMelody=null; S.chordOverride=null; S.chordB=null; S.marks={}; S.keyCh={}; S.layout={bars:S.layout.bars||0, lines:{}};
     const pi=S.pendingImport; S.pendingImport=null;   // 匯入 MusicXML：反覆記號、轉調、每行小節數照返原譜
     S.importChords=null; S.importClefs=null; S.importHairpins=null; S.importExprs=null; S.importSections=null; S.alignMap=null; if(window.Masterclass) Masterclass.syncTopButtonState(); if(window.DemoMixer && typeof DemoMixer.onNewScoreLoaded==='function') DemoMixer.onNewScoreLoaded(); S.pendingApp=pi&&pi.app||null; if(pi){ if(pi.marks) S.marks=pi.marks; if(pi.keyChanges) S.keyCh=pi.keyChanges; if(pi.lineCounts) S.layout={bars:0, lines:pi.lineCounts}; if(pi.harmonies && pi.harmonies.length) S.importChords=pi.harmonies; if(pi.clefs) S.importClefs=pi.clefs; if(pi.hairpinSpans && pi.hairpinSpans.length) S.importHairpins=pi.hairpinSpans; if(pi.exprs && pi.exprs.length) S.importExprs=pi.exprs; if(pi.sections && pi.sections.length) S.importSections=pi.sections; }
     if($('lineBars')) $('lineBars').value=String(S.layout.bars||0); }   // 新歌：唔再用之前編曲嘅旋律 / 和弦
@@ -528,14 +530,104 @@ function melodyNotes(a){ if(a.rh.length) return a.rh; const med=p=>{ const x=p.n
   const pt=(a.parts||[]).filter(p=>!p.drum && p.notes.length).sort((x,y)=>med(y)-med(x))[0]; return pt?pt.notes:a.lh; }
 // 琴鍵範圍、圖例、匯出掣（改咗樂器 / 音符之後都要更新）
 function flashT(t){ $('tstat').textContent=t; }
+
+/* ==================== v75 全域電腦 MIDI 聲音控制（淨聽真琴＋廣東話老師旁白，跨模式同步並永久記憶） ==================== */
+const MidiSoundPref=(()=>{
+  const LS_ECHO='os.midiEcho.v75';
+  const LS_MUTE_ALL='os.muteComputerMidi.v75';
+  let midiEcho=(()=>{ try{ return localStorage.getItem(LS_ECHO)==='1'; }catch(e){ return false; } })(); // 預設關閉：電鋼琴彈奏零電腦疊聲
+  let muteAll=(()=>{ try{ return localStorage.getItem(LS_MUTE_ALL)==='1'; }catch(e){ return false; } })();
+  const listeners=new Set();
+
+  function applyToneMute(){
+    try{
+      if(typeof Tone!=='undefined' && Tone.getDestination){
+        Tone.getDestination().mute = !!muteAll;
+      }
+    }catch(e){}
+  }
+
+  function syncUI(){
+    const bm=$('btnMuteMidi');
+    if(bm){
+      bm.classList.toggle('muted', muteAll);
+      bm.textContent = muteAll ? '🔇 淨聽真琴' : '🎹 MIDI聲：開';
+      bm.title = muteAll
+        ? '目前靜音全部電腦 MIDI 琴聲（只保留廣東話老師旁白同你部真鋼琴聲）；點一下恢復電腦 MIDI 播放'
+        : '點一下靜音全部電腦 MIDI 琴聲（淨係聽你部真鋼琴＋廣東話老師旁白，唔會熄走老師把聲！）';
+    }
+    ['edMidiSnd','kbMidiSnd','scMidiSnd','prMidiSnd'].forEach(id=>{
+      const el=$(id);
+      if(el) el.checked = !!midiEcho;
+    });
+    const pmBtn=$('prMuteMidiBtn');
+    if(pmBtn){
+      pmBtn.classList.toggle('warn', muteAll);
+      pmBtn.textContent = muteAll ? '🔇 淨聽真琴：開' : '🎹 電腦MIDI：開';
+    }
+    const flBtn=$('prFlMuteMidi');
+    if(flBtn){
+      flBtn.classList.toggle('warn-on', muteAll);
+      flBtn.textContent = muteAll ? '🔇 淨聽真琴' : '🎹 MIDI聲';
+    }
+    for(const fn of listeners){ try{ fn({midiEcho, muteAll}); }catch(e){} }
+  }
+
+  function setMidiEcho(on){
+    midiEcho=!!on;
+    try{ localStorage.setItem(LS_ECHO, midiEcho?'1':'0'); }catch(e){}
+    syncUI();
+  }
+
+  function setMuteComputerMidi(muted){
+    muteAll=!!muted;
+    try{ localStorage.setItem(LS_MUTE_ALL, muteAll?'1':'0'); }catch(e){}
+    applyToneMute();
+    syncUI();
+    flashT(muteAll
+      ? '🔇 已靜音電腦全部 MIDI 琴聲：而家淨係會聽到你部真鋼琴聲＋廣東話老師旁白！'
+      : '🎹 已恢復電腦 MIDI 琴聲播放');
+  }
+
+  function toggleMuteComputerMidi(){ setMuteComputerMidi(!muteAll); }
+
+  if($('btnMuteMidi')) $('btnMuteMidi').onclick=toggleMuteComputerMidi;
+  ['edMidiSnd','kbMidiSnd'].forEach(id=>{
+    const el=$(id);
+    if(el){
+      el.checked=midiEcho;
+      el.addEventListener('change', e=>setMidiEcho(e.target.checked));
+    }
+  });
+  applyToneMute();
+  syncUI();
+
+  return {
+    get midiEcho(){ return midiEcho; },
+    get muteComputerMidi(){ return muteAll; },
+    setMidiEcho,
+    setMuteComputerMidi,
+    toggleMuteComputerMidi,
+    applyToneMute,
+    syncUI,
+    onChange(fn){ if(typeof fn==='function') listeners.add(fn); }
+  };
+})();
+window.MidiSoundPref=MidiSoundPref;
+
 function refreshChrome(light){ if(!S.arr) return; document.body.classList.toggle('scratch', !!S.scratch);
   if(S.arr.accPref==null && S.opts.accPref) S.arr.accPref=S.opts.accPref; $('accPref').value=S.arr.accPref||'auto';
   if(S.arr.pianoVol==null && S.opts.pianoVol!=null) S.arr.pianoVol=S.opts.pianoVol;
   if(S.arr.swing==null && S.opts.swing) S.arr.swing=S.opts.swing; { const sw=$('swing'), v=String(S.arr.swing||0); if(![...sw.options].some(o=>o.value===v)) sw.add(new Option('Swing '+Math.round(S.arr.swing*100)+'%', v)); sw.value=v; }
   const vis=(S.arr.parts||[]).filter(p=>!p.hidden && !p.drum);
-  const all=S.arr.rh.concat(S.arr.lh,...vis.map(p=>p.notes)); if(!all.length) all.push({pitch:60}); let lo=Math.min(...all.map(n=>n.pitch)), hi=Math.max(...all.map(n=>n.pitch));
-  lo=Math.floor((lo-1)/12)*12; hi=Math.ceil((hi+2)/12)*12-1; while(hi-lo<47){ if(lo>21) lo-=12; if(hi-lo<47 && hi<108) hi+=12; if(lo<=21&&hi>=108) break; }
-  S.kb=S.kbView?{...S.kbView}:{lo:Math.max(21,lo), hi:Math.min(108,hi)}; kbLabel();
+  const allP=[];
+  for(const n of S.arr.rh.concat(S.arr.lh,...vis.map(p=>p.notes))){
+    if(n && n.pitch!=null) allP.push(n.pitch);
+    if(n && n.grace) for(const g of n.grace) if(g && g.pitch!=null) allP.push(g.pitch);
+  }
+  if(!allP.length) allP.push(60);
+  const autoKb=computeIdealKbRange(allP);
+  S.kb=(S.kbManual && S.kbView)?{...S.kbView}:{...autoKb}; kbLabel();
   $('legend').innerHTML='<span><i style="background:var(--rh)"></i>右手</span><span><i style="background:var(--lh)"></i>左手</span>'+vis.map(p=>`<span><i style="background:${p.color}"></i>${String(p.label).replace(/</g,'&lt;')}</span>`).join('');
   if(light) return;
   $('btnExport').disabled=false; $('modeSeg').querySelector('[data-mode=audio]').disabled=!audioEl.getAttribute('src');
@@ -690,6 +782,8 @@ function renderScore(){
   if(window.Annotator) Annotator.onScoreRender();
   if(window.SetlistPdf) SetlistPdf.onScoreLoaded();
   if(window.HubTour) HubTour.onScoreLoaded();
+  if(window.GhostHands && GhostHands.onScoreReady) GhostHands.onScoreReady();
+  if(window.MemoryStage && MemoryStage.onScoreLoaded) MemoryStage.onScoreLoaded();
 }
 // 逐行調：每行右上角一個細格，打數字 = 呢行放幾多個小節
 function lineBoxes(){
@@ -910,6 +1004,29 @@ let rsT=null; window.addEventListener('resize',()=>{ clearTimeout(rsT); rsT=setT
 
 /* ---------- 播放 ---------- */
 let sampler=null, part=null, metroLoop=null, clickSynth=null;
+// v80 柔和木魚節拍聲（直連底層音訊輸出，即使開啟「🔇 淨聽真琴」靜音電腦 MIDI 琴聲時，柔和木魚拍子仍清晰準時！）
+function playSoftWoodblock(isDownbeat, audioTime){
+  try{
+    const rawCtx=(typeof Tone!=='undefined' && Tone.getContext) ? (Tone.getContext().rawContext || Tone.getContext()._context) : null;
+    if(!rawCtx) return;
+    if(rawCtx.state==='suspended') rawCtx.resume().catch(()=>{});
+    const t=(typeof audioTime==='number' && isFinite(audioTime)) ? Math.max(rawCtx.currentTime, audioTime) : rawCtx.currentTime;
+    const osc=rawCtx.createOscillator(), flt=rawCtx.createBiquadFilter(), gain=rawCtx.createGain();
+    osc.type='triangle';
+    const f0=isDownbeat ? 920 : 660;
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(f0*0.62, t+0.038);
+    flt.type='bandpass'; flt.frequency.setValueAtTime(isDownbeat?1100:800, t); flt.Q.value=2.4;
+    const peak=isDownbeat ? 0.24 : 0.14;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(peak, t+0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t+0.045);
+    osc.connect(flt); flt.connect(gain); gain.connect(rawCtx.destination);
+    osc.start(t); osc.stop(t+0.055);
+  }catch(e){}
+}
+window.playSoftWoodblock=playSoftWoodblock;
+
 const T=()=>Tone.Transport;
 let samplerReady=null;
 /* iPad / iPhone 冇聲嘅三個原因：
@@ -959,7 +1076,7 @@ function ensureSampler(){
     pianoFilter=new Tone.Filter({frequency:12000, type:'lowpass', rolloff:-12, Q:0.65}).connect(pianoMakeup);
     const sm=new Tone.Sampler({urls:SAL, baseUrl:SAL_BASE, release:1.1}).connect(pianoFilter);
     try{ await Tone.loaded(); }catch(e){ console.warn(e); }
-    sampler=sm; applyPianoVol(); $('tstat').textContent=$('tstat').dataset.prev; })();
+    sampler=sm; applyPianoVol(); if(window.MidiSoundPref) MidiSoundPref.applyToneMute(); $('tstat').textContent=$('tstat').dataset.prev; })();
   return samplerReady;
 }
 // 踏板踩住期間放開嘅音會繼續響到踏板放開
@@ -1293,8 +1410,12 @@ function buildPart(){
     }
     if(inst) inst.triggerAttackRelease(ev.name, Tone.Ticks(ev.dur).toSeconds(), time, ev.vel); }, evs).start(0);
   if(S.metronome && S.mode==='score'){
-    clickSynth=clickSynth||new Tone.Synth({oscillator:{type:'triangle'},envelope:{attack:0.001,decay:0.06,sustain:0,release:0.02},volume:-8}).toDestination();
-    metroLoop=new Tone.Loop(time=>{ const beat=Math.round(T().getTicksAtTime(time)/T().PPQ); clickSynth.triggerAttackRelease(beat%S.arr.B===0?'C6':'G5','32n',time); },'4n').start(0);
+    if(S._softWoodblock){
+      metroLoop=new Tone.Loop(time=>{ const beat=Math.round(T().getTicksAtTime(time)/T().PPQ); playSoftWoodblock(beat%S.arr.B===0, time); },'4n').start(0);
+    } else {
+      clickSynth=clickSynth||new Tone.Synth({oscillator:{type:'triangle'},envelope:{attack:0.001,decay:0.06,sustain:0,release:0.02},volume:-8}).toDestination();
+      metroLoop=new Tone.Loop(time=>{ const beat=Math.round(T().getTicksAtTime(time)/T().PPQ); clickSynth.triggerAttackRelease(beat%S.arr.B===0?'C6':'G5','32n',time); },'4n').start(0);
+    }
   }
 }
 function curQ(){ if(!S.arr) return 0;
@@ -1309,7 +1430,7 @@ function seekQ(q){ if(!S.arr) return; q=Math.max(0,Math.min(q,S.mode==='score'?p
   S.hl=-1; }
 async function play(){ if(!S.arr) return;
   if(S.mode==='audio'){ audioEl.playbackRate=S.speed; await audioEl.play(); }
-  else { await ensureSampler(); applyPianoVol(); if(S.mode==='score') await ensureParts(); if(!part) buildPart(); T().start(); if(S.mode==='score' && window.DemoMixer) DemoMixer.syncStart(curQ(), S.speed); }
+  else { await ensureSampler(); applyPianoVol(); if(window.MidiSoundPref) MidiSoundPref.applyToneMute(); if(S.mode==='score') await ensureParts(); if(!part) buildPart(); T().start(); if(S.mode==='score' && window.DemoMixer) DemoMixer.syncStart(curQ(), S.speed); }
   S.playing=true; $('btnPlay').textContent='❚❚'; syncPureFloatDot(); }
 function pause(){ if(S.mode==='audio') audioEl.pause(); else { T().pause(); if(sampler) sampler.releaseAll(); Inst.releaseAll(); resetPianoFilter(12000); }
   if(window.DemoMixer) DemoMixer.syncPause();
@@ -1337,24 +1458,130 @@ const MuteUI=(()=>{ S.mute=S.mute||new Set();
   $('btnMute').onclick=e=>{ e.stopPropagation(); const box=$('mutePop'); if(box.hidden){ draw(); box.hidden=false; } else box.hidden=true; };
   document.addEventListener('pointerdown',e=>{ const box=$('mutePop'); if(!box.hidden && !e.target.closest('.mutewrap')) box.hidden=true; });
   return {apply, reset(){ S.mute=new Set(); $('btnMute').innerHTML='🎚<span class="mtxt"> 播邊啲</span>'; }, voices}; })();
-// 下面琴鍵嘅音域：◀ ▶ 移八度、－ ＋ 琴鍵數目；揀譜上嘅音會自動跟去嗰個音域
-function kbLabel(){ if(S.kb) $('kbRange').textContent=Core.noteLabel(S.kb.lo,0)+'–'+Core.noteLabel(S.kb.hi,0); }
-function kbSet(lo, span){ span=Math.max(24,Math.min(87,span)); lo=Math.round(lo/12)*12;   // 由最近嘅 C 開始，易認
+// v74 零亂跳・最少移動琴鍵視窗引擎：全曲能一覽無遺就全程 0 移動；僅當音符真正超出畫面先用貪心前瞻作最少次平移（絕唔亂置中！）
+function computeIdealKbRange(pitches){
+  const ps=(pitches||[]).filter(p=>typeof p==='number' && isFinite(p));
+  if(!ps.length) return {lo:36, hi:83};
+  const mn=Math.min(...ps), mx=Math.max(...ps);
+  // 留 1–2 鍵呼吸邊距並對齊乾淨 C–B 八度（最多 6–7.25 個八度，絕大多數曲目一覽全曲零移動）
+  let lo=Math.max(21, Math.floor((mn-1)/12)*12);
+  let hi=Math.min(108, Math.ceil((mx+2)/12)*12-1);
+  while(hi-lo<47){ if(lo>21) lo=Math.max(21,lo-12); if(hi-lo<47 && hi<108) hi=Math.min(108,hi+12); if(lo<=21&&hi>=108) break; }
+  if(isBlack(lo) && lo>21) lo--;
+  if(isBlack(hi) && hi<108) hi++;
+  return {lo, hi};
+}
+function kbLabel(){
+  const el=$('kbRange');
+  if(!el || !S.kb) return;
+  el.textContent=Core.noteLabel(S.kb.lo,0)+'–'+Core.noteLabel(S.kb.hi,0);
+  el.style.cursor='pointer';
+  el.title='點一下即刻恢復「全曲最佳固定範圍（零左右移動）」';
+}
+function kbSet(lo, span, isManual=true){
+  span=Math.max(24,Math.min(87,span));
+  lo=Math.round(lo/12)*12;
   lo=Math.max(21,Math.min(Math.floor((108-span)/12)*12,lo));
-  S.kbView={lo, hi:Math.min(108,lo+span)}; S.kb={...S.kbView}; kbLabel(); }
+  let hi=Math.min(108,lo+span);
+  if(isBlack(lo) && lo>21) lo--;
+  if(isBlack(hi) && hi<108) hi++;
+  S.kb={lo, hi};
+  if(isManual){ S.kbManual=true; S.kbView={...S.kb}; }
+  kbLabel();
+}
+function kbFitScore(resetManual=false){
+  if(!S.arr) return;
+  if(resetManual){ S.kbManual=false; S.kbView=null; }
+  if(S.kbManual && S.kbView) return;
+  const vis=(S.arr.parts||[]).filter(p=>!p.hidden && !p.drum);
+  const ps=[];
+  for(const n of S.arr.rh.concat(S.arr.lh,...vis.map(p=>p.notes))){
+    if(n && n.pitch!=null) ps.push(n.pitch);
+    if(n && n.grace) for(const g of n.grace) if(g && g.pitch!=null) ps.push(g.pitch);
+  }
+  S.kb=computeIdealKbRange(ps);
+  kbLabel();
+  if(resetManual) flashT(`🎹 琴鍵已重設為全曲固定範圍 ${Core.noteLabel(S.kb.lo,0)}–${Core.noteLabel(S.kb.hi,0)}（全曲零左右移動）`);
+}
 const kbSpan=()=>S.kb?S.kb.hi-S.kb.lo:47;
-$('kbL').onclick=()=>{ if(S.kb) kbSet(S.kb.lo-12, kbSpan()); };
-$('kbR').onclick=()=>{ if(S.kb) kbSet(S.kb.lo+12, kbSpan()); };
-$('kbLess').onclick=()=>{ if(S.kb){ const sp=kbSpan()-12; kbSet(S.kb.lo+6, sp); } };
-$('kbMore').onclick=()=>{ if(S.kb){ const sp=kbSpan()+12; kbSet(S.kb.lo-6, sp); } };
-// 揀咗譜上嘅音 / 休止符：琴鍵移去嗰行譜嘅音域（例如高音譜 → C4–C6），唔使自己搵
-function kbFollow(voice, pitch){ if(!S.kb) return; let c=pitch;
-  if(c==null){ if(voice==='RH') c=72; else if(voice==='LH') c=50; else { const pt=(S.arr.parts||[])[+String(voice).slice(1)]; const I=pt&&INSTR.find(x=>x.id===pt.inst); c=I?I.mid:(pt&&pt.clef==='bass'?50:67); } }
-  if(c-8>=S.kb.lo && c+8<=S.kb.hi) return; const sp=kbSpan(); kbSet(c-sp/2, sp); }
+$('kbL').onclick=()=>{ if(S.kb) kbSet(S.kb.lo-12, kbSpan(), true); };
+$('kbR').onclick=()=>{ if(S.kb) kbSet(S.kb.lo+12, kbSpan(), true); };
+$('kbLess').onclick=()=>{ if(S.kb){ const sp=kbSpan()-12; kbSet(S.kb.lo+6, sp, true); } };
+$('kbMore').onclick=()=>{ if(S.kb){ const sp=kbSpan()+12; kbSet(S.kb.lo-6, sp, true); } };
+if($('kbRange')) $('kbRange').onclick=()=>kbFitScore(true);
+
+// v74 嚴格防亂跳：只要目標音全部喺現有 [S.kb.lo, S.kb.hi] 之內（就算啱啱貼住最左／最右邊）就絕對唔郁！
+// 只有真正超出畫面時，先配合後續步驟前瞻一次移到能覆蓋最多後續小節嘅位置，將整首歌移動次數壓到最低！
+function kbEnsureVisible(curPitches, futureStepPitchLists){
+  if(!S.kb) return false;
+  const ps=(Array.isArray(curPitches)?curPitches:[curPitches]).filter(p=>typeof p==='number' && isFinite(p));
+  if(!ps.length) return false;
+  const needLo=Math.min(...ps), needHi=Math.max(...ps);
+  if(needLo>=S.kb.lo && needHi<=S.kb.hi) return false; // 已在畫面內，零移動！
+
+  let sp=kbSpan();
+  // 若同一拍左右手跨度本身大過目前琴鍵闊度，先適度拉闊至剛好包住兩隻手（唔會左右狂跳）
+  if(needHi-needLo>sp){
+    sp=Math.min(87, Math.max(sp, Math.ceil((needHi-needLo+2)/12)*12-1));
+  }
+  // 貪心前瞻：盡可能包住後面最多連續步驟，同時記低第一個超出視窗嘅方向（上／下）
+  let winLo=needLo, winHi=needHi, breakDir=0;
+  if(Array.isArray(futureStepPitchLists)){
+    for(const fps of futureStepPitchLists){
+      if(!fps || !fps.length) continue;
+      const nLo=Math.min(winLo, ...fps), nHi=Math.max(winHi, ...fps);
+      if(nHi-nLo<=sp){ winLo=nLo; winHi=nHi; }
+      else { breakDir = (Math.max(...fps)>winHi) ? 1 : -1; break; }
+    }
+  }
+  const minValidLo=Math.max(21, winHi-sp);
+  const maxValidLo=Math.min(108-sp, winLo);
+  let newLo;
+  if(minValidLo>maxValidLo){
+    newLo=Math.max(21, Math.min(108-sp, winLo));
+  } else {
+    // 優先揀 [minValidLo, maxValidLo] 內嘅 C 八度起點；按旋律前進方向預留空間，冇明確方向就揀最接近原位（最少移動）
+    const cCands=[];
+    for(let c=24; c<=108; c+=12) if(c>=minValidLo && c<=maxValidLo) cCands.push(c);
+    if(cCands.length){
+      if(breakDir>0) newLo=cCands[cCands.length-1];
+      else if(breakDir<0) newLo=cCands[0];
+      else newLo=cCands.reduce((a,b)=>Math.abs(b-S.kb.lo)<Math.abs(a-S.kb.lo)?b:a);
+    } else {
+      newLo = breakDir>0 ? maxValidLo : breakDir<0 ? minValidLo : Math.max(minValidLo, Math.min(maxValidLo, S.kb.lo));
+    }
+  }
+  // 確保左右端點落喺白鍵，同時仍然 100% 包住 [needLo, needHi]
+  while(isBlack(newLo) && newLo>21) newLo--;
+  let newHi=Math.min(108, Math.max(needHi, newLo+sp));
+  while(isBlack(newHi) && newHi<108) newHi++;
+  if(newLo===S.kb.lo && newHi===S.kb.hi) return false;
+  S.kb={lo:newLo, hi:newHi};
+  kbLabel();
+  return true;
+}
+
+function kbFollow(voice, pitch, futureStepPitchLists){
+  if(!S.kb) return;
+  let ps=[];
+  if(Array.isArray(pitch)) ps=pitch;
+  else if(typeof pitch==='number' && isFinite(pitch)) ps=[pitch];
+  else {
+    let c;
+    if(voice==='RH') c=72; else if(voice==='LH') c=50;
+    else { const pt=(S.arr.parts||[])[+String(voice).slice(1)]; const I=pt&&INSTR.find(x=>x.id===pt.inst); c=I?I.mid:(pt&&pt.clef==='bass'?50:67); }
+    ps=[c];
+  }
+  kbEnsureVisible(ps, futureStepPitchLists);
+}
+window.kbFollow=kbFollow;
+window.kbEnsureVisible=kbEnsureVisible;
+window.kbFitScore=kbFitScore;
 // 跌落音符：顯示 / 只要琴鍵 / 收埋（記住你上次揀咩）
 function setRoll(m){ document.body.classList.toggle('roll-keys', m==='keys'); document.body.classList.toggle('roll-off', m==='off');
   $('btnRoll').textContent='跌落音符：'+({on:'顯示',keys:'只要琴鍵',off:'收埋'})[m]; try{ localStorage.setItem('os.roll',m); }catch(e){}
   setTimeout(()=>{ try{ sizeCanvas(); }catch(e){} if(S.arr && S.layoutEdit) lineBoxes(); },60); }
+window.setRoll=setRoll;
 $('btnRoll').onclick=()=>{ const cur=document.body.classList.contains('roll-off')?'off':document.body.classList.contains('roll-keys')?'keys':'on'; setRoll({on:'keys',keys:'off',off:'on'}[cur]); };
 setRoll((()=>{ try{ return localStorage.getItem('os.roll')||'on'; }catch(e){ return 'on'; } })());
 $('btnCtl').onclick=()=>{ const on=document.body.classList.toggle('ctl-open'); $('btnCtl').textContent=on?'⚙ 樂譜與指法 ▴':'⚙ 樂譜與指法 ▾'; setTimeout(()=>{ try{ sizeCanvas(); }catch(e){} if(S.arr) renderScore(); },50); };
@@ -1396,12 +1623,18 @@ audioEl.onended=()=>{ if(S.mode==='audio'){ S.playing=false; $('btnPlay').textCo
 /* ---------- 跌落音符 ---------- */
 const cv=$('roll'), cx=cv.getContext('2d');
 function sizeCanvas(){ const r=cv.getBoundingClientRect(), d=window.devicePixelRatio||1; cv.width=Math.round(r.width*d); cv.height=Math.round(r.height*d); cx.setTransform(d,0,0,d,0,0); }
+window.sizeCanvas=sizeCanvas;
 sizeCanvas();
 $('zoomIn').onclick=()=>{ S.pxq=Math.min(220,S.pxq*1.25); }; $('zoomOut').onclick=()=>{ S.pxq=Math.max(20,S.pxq/1.25); };
 const LABELS={finger:'指法',name:'音名',none:'無'};
 $('names').onclick=()=>{ S.label=S.label==='finger'?'name':S.label==='name'?'none':'finger'; $('names').textContent='標示：'+LABELS[S.label]; savePrefs(); };
 $('names').textContent='標示：'+LABELS[S.label];
-const kbHeight=H=>document.body.classList.contains('roll-keys')?H:Math.min(110,Math.max(64,H*0.34));
+const kbHeight=H=>{
+  if(document.body.classList.contains('gh-peek')) return Math.min(142, Math.max(106, H*0.80));
+  if(document.body.classList.contains('roll-keys')) return H;
+  if(window.GhostHands && GhostHands.enabled) return Math.min(130, Math.max(88, H*0.44));
+  return Math.min(110,Math.max(64,H*0.34));
+};
 const pressed=new Map(); // 撳緊嘅琴鍵（支援多指觸控）
 // iPad / iPhone：第一下觸控就解鎖聲音（Safari 要喺手指放開時先肯出聲）
 // （開聲由 AudioUnlock 處理：每次撳都會試，直到開到）
@@ -1464,13 +1697,19 @@ function drawRoll(q){
   const LET=['C','','D','','E','F','','G','','A','','B'];
   for(const [p,k] of Object.entries(pos)){ if(k.black) continue; const a=(prH&&prH.get(+p))||(down.has(+p)?'#facc15':active.get(+p));
     cx.fillStyle=a||'#f4f4f2'; cx.fillRect(k.x+0.5,top+2,k.w-1,kbH-2);
-    // 白鍵底部寫音名；C 鍵加埋八度數字方便認位
+    // 白鍵底部寫音名；C 鍵加埋八度數字，中央 C (C4) 加上醒目小圓點方便一眼分辨左右手位置
+    const isMidC=(+p===60);
     const lt=LET[+p%12]+(+p%12===0?(Math.floor(+p/12)-1):''); const fs=Math.max(9,Math.min(14,k.w*0.42));
-    cx.font=`${+p%12===0?700:600} ${fs}px system-ui,sans-serif`; cx.fillStyle=a?'#0b2b22':(+p%12===0?'#2563eb':'#6b7280');
-    cx.textAlign='center'; cx.fillText(lt,k.x+k.w/2,H-7); cx.textAlign='left'; }
+    cx.font=`${+p%12===0?700:600} ${fs}px system-ui,sans-serif`; cx.fillStyle=a?'#0b2b22':(isMidC?'#0f8b6d':(+p%12===0?'#2563eb':'#6b7280'));
+    cx.textAlign='center'; cx.fillText(lt,k.x+k.w/2,H-7);
+    if(isMidC){ cx.beginPath(); cx.arc(k.x+k.w/2, H-fs-11, 2.8, 0, Math.PI*2); cx.fillStyle=a?'#04241b':'#0f8b6d'; cx.fill(); }
+    cx.textAlign='left'; }
   for(const [p,k] of Object.entries(pos)){ if(!k.black) continue; const a=(prH&&prH.get(+p))||(down.has(+p)?'#facc15':active.get(+p));
     cx.fillStyle=a||'#1b1c1f'; rr(k.x,top+1,k.w,kbH*0.62,3); cx.fill(); }
   cx.fillStyle=S.mode==='audio'?'#f5b942':'#1fb58f'; cx.fillRect(0,top-1,W,2);
+  if(window.GhostHands && GhostHands.enabled){
+    GhostHands.drawOnMainRoll(cx, q, pos, top, kbH, W, H);
+  }
 }
 function frame(){
   const prQ=(window.Practice && Practice.active)?Practice.displayQ():null;
@@ -4464,9 +4703,10 @@ const ScoreMIDI=(()=>{
     else updateBadges('🎹 MIDI：未接駁電鋼琴', false);
   }
   function wantSound(modeKind){
-    if(modeKind==='play') return true;
+    if(window.MidiSoundPref && MidiSoundPref.muteComputerMidi) return false;
+    if(modeKind==='play') return window.MidiSoundPref ? MidiSoundPref.midiEcho : false;
     const cb=$(modeKind==='kb'?'kbMidiSnd':'edMidiSnd');
-    return cb ? !!cb.checked : false;
+    return cb ? !!cb.checked : (window.MidiSoundPref ? MidiSoundPref.midiEcho : false);
   }
   function onMsg(ev){
     if(window.Practice && Practice.active) return;
@@ -4484,7 +4724,7 @@ const ScoreMIDI=(()=>{
       return;
     }
     if(PlayMode.open){
-      if(isOn) Live.on(pitch, vNorm); else Live.off(pitch);
+      if(wantSound('play')){ if(isOn) Live.on(pitch, vNorm); else Live.off(pitch); }
       return;
     }
     if(KbRec.shown){
@@ -4737,7 +4977,7 @@ const NewScore=(()=>{
     const arr={rh:[], lh:[], chords:Array.from({length:bars},()=>[]), dyn:Array(bars).fill(null), pedal:[], exprs:[], B, barSteps:B*4, totalBars:bars, minBars:bars, bpm, key, level:5, slurs:[], hairpins:[], showPiano:piano, parts:[]};
     if(meterObj) arr.meter=meterObj;
     S.arr=arr; for(const id of ids) arr.parts.push(mkPart(id));
-    S.kbView=null; { const mids=(piano?[60]:[]).concat(ids.map(id=>(INSTR.find(I=>I.id===id)||{mid:64}).mid)); const c=mids.reduce((a,b)=>a+b,0)/mids.length; kbSet(c-24, 47); }
+    S.kbView=null; S.kbManual=false; { const mids=(piano?[60]:[]).concat(ids.map(id=>(INSTR.find(I=>I.id===id)||{mid:64}).mid)); const c=mids.reduce((a,b)=>a+b,0)/mids.length; kbSet(c-24, 47, false); }
     Core.layoutBars(arr, true); Ed.reset(); S.dirty=false;
     showEmpty(false); $('job').classList.remove('show'); ensureTimesig(B, meterObj); $('bpm').value=bpm; $('keysel').value=`${f}:${mode}`;
     $('nsDlg').hidden=true; if(S.mode!=='score') setMode('score',true);

@@ -52,6 +52,20 @@ window.HubTour = (() => {
   const FEATURES = [
     // --- 1. 練琴／考級 ---
     {
+      id: 'memory_stage', cat: 'practice', icon: '🏆', title: '比賽背譜 6 階段全流程（遮譜盲彈＋空降點抽考）',
+      fit: '比賽背譜從零到上台', needsScore: true, tourId: null,
+      desc: 'v85 老師必講原因＋鬆手續講＋6 關：築基→2A 拆拐杖無拍子機→2B 睇譜加拍子機→三步漸隱→4A/4B 全曲自由盲彈＋單左手→5A/5B 遮譜跟拍＋空降點→原速舞台全盲；達標人手確認、隨時退級！',
+      keywords: '背譜 盲彈 比賽 遮譜 窗簾 倒推 慢速 單左手 空降點 升級 退級 阿女',
+      run: () => { if (window.MemoryStage) MemoryStage.activate(); }
+    },
+    {
+      id: 'ghost_hands', cat: 'practice', icon: '👐', title: '俯視導引雙手＋琴鍵 1–5 指法（F2 / ` 一鍵彈出）',
+      fit: '拆穿指・跨指難段神器', needsScore: true, tourId: null,
+      desc: '按需召喚半透明俯視雙手與 1–5 指尖標示，清晰展示穿指（拇指掌底穿過）與跨指動作；再按 F2 / ` 或 iPad 右側浮動掣即收回全螢幕！',
+      keywords: '示範手 手影 雙手 俯視 穿指 跨指 指法 1-5 f2 快捷鍵 ipad 側邊 阿女 家長',
+      run: () => { if (window.GhostHands) GhostHands.toggleQuick(); }
+    },
+    {
       id: 'practice_main', cat: 'practice', icon: '🎯', title: '陪練模式（組塊循環＋廣東話老師）',
       fit: '日常練琴首選', needsScore: true, tourId: 'practice',
       desc: '支援 Roland 電鋼琴 MIDI 與收音：三合一分段組塊循環（1–4 → 5–8 → 1–8）、防亂跳多音追譜、循環防收埋鎖定與廣東話老師語音點評。',

@@ -309,7 +309,8 @@ const Core = (() => {
     '2-3':[1,1,1,2,3,5],'2-4':[1,1,3,4,5,7],'2-5':[2,2,5,6,8,9],'3-4':[1,1,1,2,2,4],'3-5':[1,1,3,4,5,7],'4-5':[1,1,1,2,3,5]};
   const isBlackPc=p=>[1,3,6,8,10].includes(mod(p,12));
   function pairCost(f1,p1,f2,p2){
-    if(f1===f2) return p1===p2?0.3:8;
+    // v73：同指大跳代價隨距離遞增，防止大跳時「1指硬跳去1指」錯誤擊敗自然嘅 1→5 或 5→1
+    if(f1===f2) return p1===p2?0.3:Math.min(18, 5.5 + 0.65*Math.abs(p2-p1));
     let a=f1,b=f2,d=p2-p1; if(a>b){ const t=a; a=b; b=t; d=-d; }
     const [minP,minC,minR,maxR,maxC,maxP]=PARN[a+'-'+b], k=a===1?1:2; let c=0;
     if(d>maxC) c+=2*(d-maxC); if(d<minC) c+=2*(minC-d);
@@ -323,7 +324,7 @@ const Core = (() => {
   // sps = 每個十六分音符幾多秒（用嚟計手有幾多時間移動）
   // Beam search：狀態記住「所有仲按住緊嘅音同佢哋用緊邊隻手指」，新音唔可以用佔用中嘅手指、唔可以打交叉；
   // 如果點都做唔到，就當彈手鬆開咗仲按住嘅音（靠踏板延音），有少少代價。
-  // v50 原譜錨點鎖定 ＋ 智能重點提示指法引擎（Anchor-Locked Beam Search DP）
+  // v73 原譜錨點鎖定 ＋ 長休止抬手換把位 ＋ 裝飾音銜接指法引擎（Anchor-Locked Beam Search DP）
   function anchorFingerOf(n){
     if(typeof n.fingerUser==='number' && n.fingerUser>=1 && n.fingerUser<=5) return n.fingerUser;
     if(n.fingerUser==='none') return null;
@@ -334,19 +335,42 @@ const Core = (() => {
     if(!notes.length) return;
     const P=n=>left?-n.pitch:n.pitch; // 左手鏡像：當右手計
     const evs=groupByStart(notes).map(([s,g])=>{ const ns=g.slice().sort((a,b)=>P(a)-P(b)); return {s, ns:ns.slice(0,5), extra:ns.slice(5)}; });
-    const local=(ev,fs,anchors,strict)=>{ let c=0; for(let i=0;i<ev.ns.length;i++){ const p=ev.ns[i].pitch;
-        if(isBlackPc(p)){ if(fs[i]===1) c+=1.5; if(fs[i]===5) c+=0.8; } if(fs[i]===4) c+=0.2;
+    const local=(ev,fs,anchors,strict)=>{ let c=0; for(let i=0;i<ev.ns.length;i++){ const n=ev.ns[i], p=n.pitch;
+        if(isBlackPc(p)){ if(fs[i]===1) c+=1.5; if(fs[i]===5) c+=0.8; }
+        if(fs[i]===4) c+=0.2;
+        else if(ev.ns.length===1 && anchors[i]==null){
+          // 細微人體工學破平手權重：孤立單音／重複單音優先選自然穩定嘅 2/3 指，唔再純因排序預設贏晒俾拇指 1
+          if(fs[i]===1) c+=0.08; else if(fs[i]===5) c+=0.06; else if(fs[i]===3) c+=0.01;
+        }
+        // 裝飾音銜接感知：若該音前附有裝飾音（例如 G5:2* → Ab5），自然銜接隨後手指唔會亂跳 5 指
+        if(n.grace && n.grace.length){
+          const gLast=n.grace[n.grace.length-1];
+          if(gLast && gLast.pitch!=null){
+            const gp=left?-gLast.pitch:gLast.pitch, gf=gLast.finger;
+            if(typeof gf==='number' && gf>=1 && gf<=5) c+=0.85*pairCost(gf, gp, fs[i], P(n));
+            else { const dpg=P(n)-gp; if(dpg>0 && fs[i]===1) c+=2.0; if(dpg<0 && fs[i]===5) c+=2.0; }
+          }
+        }
         if(!strict && anchors[i]!=null && fs[i]!==anchors[i]) c+=40;
-        if(i) c+=pairCost(fs[i-1],P(ev.ns[i-1]),fs[i],P(ev.ns[i])); } return c; };
+        if(i) c+=pairCost(fs[i-1],P(ev.ns[i-1]),fs[i],P(n)); } return c; };
     const move=(A,fa0,B,fb)=>{
       // 只計已經放開咗嘅音點樣移去新音（仲按住嘅音由 holdCost 處理）
       const keep=A.ns.map((n,j)=>n.e<=B.s?j:-1).filter(j=>j>=0); if(!keep.length) return 0;
       const an=keep.map(j=>A.ns[j]), fa=keep.map(j=>fa0[j]);
       const lo=pairCost(fa[0],P(an[0]),fb[0],P(B.ns[0]));
       const hi=pairCost(fa[fa.length-1],P(an[an.length-1]),fb[fb.length-1],P(B.ns[B.ns.length-1]));
-      let m=(lo+hi)/2; const dt=(B.s-A.s)*sps, free=(B.s-Math.max(...an.map(n=>n.e)))*sps;
-      // 有時間搬手都唔係免費：可以唔搬就唔好搬（高手會預先揀一個唔使搬嘅指法）
-      if(free>=0.3) m*=0.45; else if(free>=0.12) m*=0.7; else m*=Math.min(2,Math.max(0.8,0.25/Math.max(dt,0.05)));
+      let m=(lo+hi)/2; const dt=(B.s-A.s)*sps;
+      // 斷音（staccato）提早離鍵提供額外換手空間
+      const effEnd=Math.max(...an.map(n=>n.s + (n.e-n.s)*(n.stacc?0.45:1)));
+      const free=(B.s-effEnd)*sps;
+      // v73 根源修復：長休止（≥0.55秒）鋼琴手會完整抬手換把位，徹底免除跨休止手掌拉扯罰分，絕唔再為遷就下一句而扭曲前句指法！
+      if(free>=0.55) return 0;
+      if(free>=0.32){ const w=0.24*(0.55-free)/0.23; return Math.min(m*w, 2.0); }
+      if(free>=0.16){
+        const prevDur=Math.max(...an.map(n=>n.e-n.s));
+        return Math.min(m*0.45, prevDur>=6?2.6:3.8);
+      }
+      m*=Math.min(2,Math.max(0.8,0.25/Math.max(dt,0.05)));
       return Math.min(m,12);
     };
     const holdCost=(held,ev,fs)=>{ // 回傳 null = 做唔到

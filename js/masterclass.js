@@ -1161,16 +1161,18 @@ window.Masterclass = (() => {
         const d = ev.data;
         if (!d || d.length < 2) return;
         const cmd = d[0] & 0xf0, p = d[1], v = d[2] || 0;
-        recordLiveKey(p, v / 127, cmd === 0x90 && v > 0);
+        recordLiveKey(p, v / 127, cmd === 0x90 && v > 0, 'midi');
       });
     });
   }
 
-  function recordLiveKey(pitch, vel, isDown) {
+  function recordLiveKey(pitch, vel, isDown, source) {
     if (!st.polishRecording) return;
     const now = performance.now();
+    const allowSnd = !(window.MidiSoundPref && MidiSoundPref.muteComputerMidi)
+      && (source !== 'midi' || !window.MidiSoundPref || MidiSoundPref.midiEcho);
     if (isDown) {
-      if (typeof Live !== 'undefined') Live.ready().then(() => Live.on(pitch, clamp(vel || 0.8, 0.2, 1)));
+      if (allowSnd && typeof Live !== 'undefined') Live.ready().then(() => Live.on(pitch, clamp(vel || 0.8, 0.2, 1)));
       st.polishRecActive.set(pitch, { start: now, vel: clamp(vel || 0.8, 0.2, 1) });
       if ($m('mcPolRecStatus')) $m('mcPolRecStatus').textContent = `🔴 錄緊音… 已收 ${st.polishRecNotes.length + st.polishRecActive.size} 粒音`;
     } else {

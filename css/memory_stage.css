@@ -1,0 +1,578 @@
+/* ==================== v76 比賽背譜全流程過渡系統 (css/memory_stage.css) ==================== */
+
+/* 背譜總控工作條（置於陪練列下方，極簡清晰，家長與小朋友一眼睇明目前第幾關） */
+.ms-bar {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: linear-gradient(135deg, rgba(22, 31, 46, 0.96), rgba(15, 39, 36, 0.96));
+  color: #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+.ms-bar[hidden] { display: none !important; }
+
+.ms-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ms-title {
+  font-weight: 800;
+  font-size: 13px;
+  color: #fde68a;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ms-song-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #a7f3d0;
+}
+.ms-song-badge.ready {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: #facc15;
+  color: #fef08a;
+}
+
+/* 6 關可點擊階梯進度條（隨時點擊退回上一級或跳去任何關卡） */
+.ms-stepper {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ms-step {
+  flex: 1 1 110px;
+  min-width: 96px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  touch-action: manipulation;
+}
+.ms-step:hover {
+  border-color: rgba(127, 240, 207, 0.6);
+  background: rgba(30, 41, 59, 0.85);
+}
+.ms-step b {
+  font-size: 11.5px;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+.ms-step small {
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-step.done {
+  border-color: rgba(52, 211, 153, 0.48);
+  background: rgba(16, 185, 129, 0.14);
+}
+.ms-step.done b { color: #6ee7b7; }
+.ms-step.active {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.30), rgba(16, 185, 129, 0.26));
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45);
+}
+.ms-step.active b { color: #fef08a; }
+.ms-step.active small { color: #e2e8f0; }
+
+/* 當前關卡任務指令與一鍵控制列 */
+.ms-ctrl-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.ms-goal-pill {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.30);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.ms-goal-pill b { color: #7ff0cf; }
+
+.ms-btn {
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f1f5f9;
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background 0.14s, border-color 0.14s;
+}
+.ms-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: #7ff0cf; }
+.ms-btn.primary { background: #1fb58f; border-color: #34d399; color: #04241b; }
+.ms-btn.primary:hover { background: #29c79f; }
+.ms-btn.warn { background: #b45309; border-color: #fbbf24; color: #fffbeb; }
+.ms-btn.warn:hover { background: #d97706; }
+.ms-btn.ghost { background: rgba(255, 255, 255, 0.08); color: #cbd5e1; }
+.ms-btn.on { background: #14533f; border-color: #34d399; color: #e6fff7; }
+
+/* 子任務進度徽章（例如 Stage 1/3 組塊掌握點、Stage 4 雙照妖鏡、Stage 5 空降點） */
+.ms-sub-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ms-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.6);
+  color: #cbd5e1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ms-chip:hover { border-color: #7ff0cf; color: #fff; }
+.ms-chip.cur { border-color: #fbbf24; background: rgba(217, 119, 6, 0.35); color: #fef08a; }
+.ms-chip.ok { border-color: #34d399; background: rgba(16, 185, 129, 0.25); color: #6ee7b7; }
+.ms-chip.veil { border-color: #a78bfa; background: rgba(139, 92, 246, 0.25); color: #ddd6fe; }
+
+/* 樂理結構記憶小提示列（幫助由和聲／段落去記譜，唔只死記手指） */
+.ms-struct-hint {
+  font-size: 11.5px;
+  color: #bae6fd;
+  background: rgba(14, 116, 144, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+  border-radius: 7px;
+  padding: 4px 9px;
+  line-height: 1.4;
+}
+
+/* ==================== SVG 漸進遮譜窗簾（v78 三步漸隱：淡化 → 隔節遮 → 全遮 ＋ 三層階梯提示） ==================== */
+/* 第 1 步「半透明淡化」：仲隱約睇到音符輪廓，溫和過渡唔會一下全黑 */
+#paper svg .ms-dim-el {
+  opacity: 0.28 !important;
+  transition: opacity 0.26s ease;
+}
+#paper svg .ms-dim-el.ms-peeking {
+  opacity: 0.95 !important;
+}
+#paper svg .ms-veil-rect.ms-veil-dim {
+  fill: rgba(56, 189, 248, 0.08);
+  stroke: rgba(56, 189, 248, 0.42);
+  stroke-width: 1.1;
+  stroke-dasharray: 4 3;
+}
+#paper svg .ms-veil-label.ms-veil-dim-lbl {
+  fill: #0369a1;
+  font-size: 9.5px;
+  text-anchor: start;
+  dominant-baseline: hanging;
+  opacity: 0.82;
+}
+body.paper-night #paper svg .ms-veil-label.ms-veil-dim-lbl {
+  fill: #7dd3fc;
+}
+
+/* 第 2/3 步「全遮窗簾」 */
+#paper svg .ms-veiled-el {
+  opacity: 0.03 !important;
+  transition: opacity 0.26s ease;
+}
+#paper svg .ms-veiled-el.ms-peeking {
+  opacity: 0.94 !important;
+}
+/* Tier 2 單粒起音閃爍提示：穿透窗簾只亮出嗰一粒卡住嘅音符，唔揭開整小節！ */
+#paper svg .ms-note-flash,
+#paper svg .ms-note-flash path {
+  opacity: 1 !important;
+  fill: #facc15 !important;
+  stroke: #f59e0b !important;
+  filter: drop-shadow(0 0 5px rgba(250, 204, 21, 0.95));
+}
+
+#paper svg .ms-veil-rect {
+  fill: rgba(30, 41, 59, 0.88);
+  stroke: rgba(148, 163, 184, 0.55);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+  rx: 6;
+  ry: 6;
+  transition: opacity 0.26s ease;
+  pointer-events: none;
+}
+#paper svg .ms-veil-rect.ms-veil-stage6 {
+  fill: rgba(15, 23, 42, 0.94);
+  stroke: rgba(251, 191, 36, 0.55);
+}
+#paper svg .ms-veil-rect.ms-peeking {
+  opacity: 0.06 !important;
+}
+#paper svg .ms-veil-label {
+  fill: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: "PingFang HK", "Microsoft JhengHei", sans-serif;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+  transition: opacity 0.26s ease;
+}
+#paper svg .ms-veil-label.ms-peeking {
+  opacity: 0 !important;
+}
+
+/* 羊皮紙與夜間模式自動適配窗簾色調 */
+body.paper-sepia #paper svg .ms-veil-rect:not(.ms-veil-dim) {
+  fill: rgba(120, 94, 58, 0.88);
+  stroke: rgba(214, 188, 145, 0.65);
+}
+body.paper-night #paper svg .ms-veil-rect:not(.ms-veil-dim) {
+  fill: rgba(241, 245, 249, 0.86);
+  stroke: rgba(15, 23, 42, 0.5);
+}
+body.paper-night #paper svg .ms-veil-label:not(.ms-veil-dim-lbl) {
+  fill: #0f172a;
+}
+
+/* 三層階梯提示按鈕組與浮動提示膠囊 */
+.ms-hint-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ms-btn.hint-audio {
+  background: rgba(14, 116, 144, 0.45);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+.ms-btn.hint-audio.playing {
+  background: #0284c7;
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+.ms-btn.hint-key {
+  background: rgba(180, 83, 9, 0.42);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+}
+.ms-hint-toast {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 122;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(12, 26, 38, 0.92);
+  border: 1.5px solid rgba(250, 204, 21, 0.72);
+  color: #fef9c3;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-hint-toast.show {
+  opacity: 1;
+}
+
+.ms-step3-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+.ms-step3-phase.p1 {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+.ms-step3-phase.p2 {
+  background: rgba(167, 139, 250, 0.22);
+  border-color: rgba(167, 139, 250, 0.62);
+  color: #ede9fe;
+}
+
+/* 全螢幕純淨模式下的「背譜偷睇／退級」精簡浮動條（頂部中央，絕唔遮下面鋼琴鍵） */
+.ms-pure-pill {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.52);
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  white-space: nowrap;
+}
+body.pure-mode.ms-active .ms-pure-pill {
+  display: inline-flex;
+}
+.ms-pure-pill button {
+  border: 1px solid rgba(127, 240, 207, 0.42);
+  background: rgba(30, 41, 59, 0.88);
+  color: #e6fff7;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ms-pure-pill button:hover {
+  background: #1fb58f;
+  color: #04241b;
+}
+
+/* ==================== 自動達標 → 人手確認升級彈窗（家長／小朋友一齊確認！） ==================== */
+.ms-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  background: rgba(5, 10, 18, 0.68);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.ms-modal[hidden] { display: none !important; }
+.ms-dialog {
+  width: min(500px, 95vw);
+  background: linear-gradient(160deg, #101b29, #122826);
+  border: 1.5px solid rgba(251, 191, 36, 0.65);
+  border-radius: 16px;
+  padding: 20px 22px;
+  color: #f1f5f9;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  animation: msPopIn 0.2s ease-out;
+}
+@keyframes msPopIn {
+  from { opacity: 0; transform: scale(0.95) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.ms-dialog h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  color: #fde68a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ms-dialog p {
+  margin: 6px 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+}
+.ms-change-box {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.30);
+  border: 1px solid rgba(127, 240, 207, 0.28);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #d1fae5;
+}
+.ms-change-box ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.ms-change-box li { margin: 2px 0; }
+.ms-dialog-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.ms-dialog-actions .ms-btn {
+  padding: 8px 15px;
+  font-size: 13px;
+}
+
+#prMemBtn.on {
+  background: linear-gradient(135deg, #b45309, #0f8b6d);
+  border-color: #fde68a;
+  color: #fffbeb;
+  font-weight: 800;
+}
+
+@media print {
+  .ms-bar, .ms-pure-pill, .ms-modal, .ms-hint-toast,
+  #paper svg .ms-veil-rect, #paper svg .ms-veil-label {
+    display: none !important;
+  }
+  #paper svg .ms-veiled-el, #paper svg .ms-dim-el {
+    opacity: 1 !important;
+  }
+}
+
+/* ==================== v79 紅線置頂可見 ＋ 彈過即解鎖揭簾 ＋ 全螢幕顯眼開始掣 ==================== */
+/* 確保紅色進度線永遠喺磨砂窗簾最上層清晰可見 */
+body.ms-active #paper svg .abc-cursor {
+  stroke: #ff4d4f !important;
+  stroke-width: 4 !important;
+  opacity: 1 !important;
+  filter: drop-shadow(0 0 4px rgba(255, 77, 79, 0.92));
+}
+
+/* 彈過即解鎖揭簾：只解鎖已彈完小節（後面未彈小節保持全遮，零劇透！） */
+#paper svg .ms-veiled-el.ms-unlocked,
+#paper svg .ms-dim-el.ms-unlocked {
+  opacity: 1 !important;
+  transition: opacity 0.28s ease;
+}
+#paper svg .ms-veil-rect.ms-unlocked,
+#paper svg .ms-veil-label.ms-unlocked {
+  opacity: 0 !important;
+  transition: opacity 0.28s ease;
+}
+
+/* 全螢幕純淨模式頂部膠囊：顯眼綠色「▶ 開始」掣（Stage 3 → Stage 4 全螢幕絕唔再搵唔到開始掣！） */
+.ms-pure-pill button.ms-pure-start {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border-color: #6ee7b7;
+  color: #ffffff;
+  font-weight: 800;
+  padding: 4px 12px;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.55);
+}
+.ms-pure-pill button.ms-pure-start:hover {
+  background: #34d399;
+  color: #04241b;
+}
+.ms-pure-pill button.ms-pure-start.running {
+  background: #b45309;
+  border-color: #fbbf24;
+  color: #fffbeb;
+  box-shadow: none;
+}
+.ms-pure-pill button.ms-pure-start.pulse,
+#prStart.ms-attn-pulse {
+  animation: msStartPulse 0.85s ease-in-out infinite;
+}
+@keyframes msStartPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 10px rgba(52, 211, 153, 0.55); }
+  50% { transform: scale(1.07); box-shadow: 0 0 22px rgba(250, 204, 21, 0.92); }
+}
+
+/* ==================== v80 單一變量 6 關：階梯速度掣 ＋ 木魚／閃光拍切換 ==================== */
+.ms-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+}
+.ms-seg button {
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background 0.12s, color 0.12s;
+}
+.ms-seg button:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ms-seg button.on {
+  background: #1fb58f;
+  color: #04241b;
+}
+.ms-seg button.on.flash {
+  background: #d97706;
+  color: #fffbeb;
+}
+.ms-pure-pill button.ms-pure-metro {
+  background: rgba(14, 116, 144, 0.55);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+.ms-pure-pill button.ms-pure-metro.flash {
+  background: rgba(180, 83, 9, 0.65);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fef3c7;
+}
+
+/* ==================== v83 自由揀練模式開關 ＋ 已過關保留勾號樣式 ==================== */
+.ms-btn.free-on {
+  background: linear-gradient(135deg, #6d28d9, #0f766e);
+  border-color: #c4b5fd;
+  color: #f5f3ff;
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.42);
+}
+.ms-pure-pill button.ms-pure-free {
+  background: rgba(109, 40, 217, 0.65);
+  border-color: #c4b5fd;
+  color: #f5f3ff;
+}
+.ms-step.active.done {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.30), rgba(16, 185, 129, 0.30));
+}
+.ms-step.active.done b { color: #fef08a; }
+.ms-pure-pill button.ms-pure-replay {
+  background: rgba(15, 118, 110, 0.55);
+  border-color: rgba(94, 234, 212, 0.58);
+  color: #ccfbf1;
+}
+.ms-pure-pill button.ms-pure-replay.has-pending {
+  background: #d97706;
+  border-color: #fde68a;
+  color: #fffbeb;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
+}

@@ -36,6 +36,14 @@ window.VoiceCoach = (() => {
     speaking: false,
     lastSpokeText: '',
     lastSpokeAt: 0,
+    lastSpokenAny: '',      // v85：永遠記低最後一句老師點評，俾畫面「▶ 重聽」掣隨時重播
+    speakGen: 0,            // 單調遞增編號，防止舊語音 cancel 回調誤蓋新語音狀態
+    speakDeferTimer: null,
+    speakFallbackTimer: null,
+    activeUtterance: null,  // { text, important, finished, autoResumedOnce, startedAt }
+    pendingResume: null,    // { text, interruptedAt, keysSinceInterrupt }（彈琴中斷後鬆手自動續講！）
+    resumeTimer: null,
+    lastHeldCount: 0,
     captionTimer: null,
     listeners: new Set()
   };
@@ -128,13 +136,28 @@ window.VoiceCoach = (() => {
     return el;
   }
 
-  function showCaption(text, durationMs = 4200) {
+  function showCaption(text, durationMs = 4200, opts = {}) {
     const el = ensureCaptionEl();
     if (!el) return;
     if (st.captionTimer) { clearTimeout(st.captionTimer); st.captionTimer = null; }
-    el.innerHTML = `<span class="pr-vc-ico">👩‍🏫</span><span class="pr-vc-txt">${String(text).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</span>`;
+    const interrupted = !!opts.interrupted;
+    const mutedPreview = !!opts.mutedPreview;
+    const safeTxt = String(text).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+    const tagHtml = interrupted
+      ? '<span class="pr-vc-tag">⏸ 鬆手自動續講</span>'
+      : (mutedPreview ? '<span class="pr-vc-tag">🔇 靜音字幕</span>' : '');
+    const btnLbl = interrupted ? '▶ 續講' : (mutedPreview ? '▶ 播呢句' : '▶ 重聽');
+    el.classList.toggle('interrupted', interrupted);
+    el.innerHTML = `<span class="pr-vc-ico">👩‍🏫</span>${tagHtml}<span class="pr-vc-txt">${safeTxt}</span><button type="button" class="pr-vc-play" id="prVcReplayBtn" title="點一下即刻重播／續講剛才老師呢句說話">${btnLbl}</button>`;
+    const rbtn = el.querySelector('#prVcReplayBtn');
+    if (rbtn) {
+      rbtn.onclick = e => {
+        e.stopPropagation();
+        replayLast();
+      };
+    }
     el.hidden = false;
-    st.captionTimer = setTimeout(() => { el.hidden = true; }, Math.max(1800, durationMs));
+    st.captionTimer = setTimeout(() => { el.hidden = true; }, Math.max(2200, durationMs));
   }
 
   function hideCaption() {
@@ -338,13 +361,36 @@ window.VoiceCoach = (() => {
     }
   }
 
+  function clearSpeakTimers() {
+    if (st.speakDeferTimer) { clearTimeout(st.speakDeferTimer); st.speakDeferTimer = null; }
+    if (st.speakFallbackTimer) { clearTimeout(st.speakFallbackTimer); st.speakFallbackTimer = null; }
+  }
+
+  function clearResumeTimer() {
+    if (st.resumeTimer) { clearTimeout(st.resumeTimer); st.resumeTimer = null; }
+  }
+
+  function cancelPendingResume() {
+    clearResumeTimer();
+    if (st.pendingResume) {
+      st.pendingResume = null;
+      notifyListeners();
+    }
+  }
+
   function stop(clearCaptionNow = false) {
+    st.speakGen++;
+    clearSpeakTimers();
+    clearResumeTimer();
     st.speaking = false;
+    st.activeUtterance = null;
+    st.pendingResume = null;
     if (hasSpeechAPI()) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
     _resolvePendingSpeak(true);
     if (clearCaptionNow) hideCaption();
+    notifyListeners();
   }
 
   function speakAsync(text, opts = {}) {
@@ -389,51 +435,187 @@ window.VoiceCoach = (() => {
     });
   }
 
-  function bargeIn() {
-    // 黃金法則一：練琴者一落指彈琴，即時中斷老師講話，絕唔蓋過鋼琴聲！
-    if (st.speaking || (hasSpeechAPI() && window.speechSynthesis.speaking)) {
-      stop(true);
+  function bargeIn(meta = {}) {
+    // v85 升級黃金法則：彈琴即刻讓路唔蓋過琴聲；但若被中斷嘅係重要老師點評／重彈原因，
+    // 唔會丟走句說話——保留字幕同「▶ 續講」掣，等你鬆開琴鍵停低約 1 秒即自動續講！
+    clearResumeTimer();
+    st.lastHeldCount = Math.max(1, meta.heldCount || 1);
+
+    const synthBusy = hasSpeechAPI() && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+    if (st.speaking || st.speakDeferTimer || synthBusy) {
+      const cur = st.activeUtterance;
+      st.speakGen++;
+      clearSpeakTimers();
+      st.speaking = false;
+      if (hasSpeechAPI()) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      _resolvePendingSpeak(true);
+
+      if (cur && !cur.finished && cur.important && !cur.autoResumedOnce) {
+        st.pendingResume = {
+          text: cur.text,
+          interruptedAt: Date.now(),
+          keysSinceInterrupt: 1
+        };
+        showCaption(cur.text, 10500, { interrupted: true });
+        notifyListeners();
+      } else if (cur && cur.text) {
+        showCaption(cur.text, 3200, { interrupted: false });
+      }
+      return;
     }
+
+    if (st.pendingResume) {
+      st.pendingResume.keysSinceInterrupt = (st.pendingResume.keysSinceInterrupt || 0) + 1;
+      // 若學生已經連續彈緊新一段（>=4 粒鍵），代表係有意識繼續練琴，取消自動打擾但保留「▶ 重聽」掣隨時重播
+      if (st.pendingResume.keysSinceInterrupt >= 4) {
+        st.pendingResume = null;
+        notifyListeners();
+      }
+    }
+  }
+
+  function onKeyRelease(heldCount, meta = {}) {
+    st.lastHeldCount = Math.max(0, heldCount || 0);
+    if (st.lastHeldCount > 0) {
+      clearResumeTimer();
+      return;
+    }
+    if (!st.pendingResume || st.mode === 'off' || meta.isTempoPlaying) {
+      clearResumeTimer();
+      return;
+    }
+    const age = Date.now() - st.pendingResume.interruptedAt;
+    if (age > 20000 || (st.pendingResume.keysSinceInterrupt || 0) >= 4) {
+      st.pendingResume = null;
+      notifyListeners();
+      return;
+    }
+    clearResumeTimer();
+    st.resumeTimer = setTimeout(() => {
+      st.resumeTimer = null;
+      if (!st.pendingResume || st.lastHeldCount > 0 || st.mode === 'off' || st.speaking) return;
+      if (window.Practice && Practice.running && Practice.mode === 'tempo') return;
+      const txt = st.pendingResume.text;
+      st.pendingResume = null;
+      notifyListeners();
+      speak(txt, { level: 'cue', important: true, isResume: true, allowRepeat: true });
+    }, 950);
   }
 
   function speak(text, opts = {}) {
     const clean = String(text || '').trim();
     if (!clean) return false;
     const minLevel = opts.level || 'cue'; // 'cue' | 'coach'
+    const isImportant = !!opts.important;
+
+    st.lastSpokenAny = clean;
+
     if (!opts.force) {
-      if (st.mode === 'off') return false;
+      if (st.mode === 'off') {
+        if (isImportant) showCaption(clean, Math.min(8500, Math.max(3600, clean.length * 220)), { mutedPreview: true });
+        notifyListeners();
+        return false;
+      }
       if (minLevel === 'coach' && st.mode !== 'coach') return false;
     }
 
     const now = Date.now();
-    if (!opts.force && clean === st.lastSpokeText && (now - st.lastSpokeAt) < 1600) return false;
+    if (!opts.force && !opts.allowRepeat && !opts.isResume && clean === st.lastSpokeText && (now - st.lastSpokeAt) < 1500) {
+      return false;
+    }
     st.lastSpokeText = clean;
     st.lastSpokeAt = now;
 
-    const estMs = Math.min(7500, Math.max(2400, clean.length * 220));
-    showCaption(clean, estMs);
+    clearSpeakTimers();
+    clearResumeTimer();
+    if (!opts.isResume) st.pendingResume = null;
+
+    const estMs = Math.min(9500, Math.max(3200, clean.length * 235));
+    showCaption(clean, estMs + 1400, { interrupted: false });
 
     _resolvePendingSpeak(true);
+    const gen = ++st.speakGen;
+    st.activeUtterance = {
+      text: clean,
+      important: isImportant,
+      finished: false,
+      autoResumedOnce: !!opts.isResume,
+      startedAt: now
+    };
+    notifyListeners();
+
     if (!hasSpeechAPI()) return false;
+
+    const startSpeech = () => {
+      if (gen !== st.speakGen) return;
+      try {
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        const u = new SpeechSynthesisUtterance(prepareCantoneseTTS(clean));
+        const v = pickVoice();
+        if (v) u.voice = v;
+        u.lang = (v && v.lang) ? v.lang : 'zh-HK';
+        u.rate = clamp(opts.rate || st.rate || 1.02, 0.8, 1.3);
+        u.pitch = 1.02;
+        u.volume = 0.94;
+        u.onstart = () => {
+          if (gen !== st.speakGen) return;
+          st.speaking = true;
+        };
+        u.onend = () => {
+          if (gen !== st.speakGen) return;
+          st.speaking = false;
+          if (st.speakFallbackTimer) { clearTimeout(st.speakFallbackTimer); st.speakFallbackTimer = null; }
+          if (st.activeUtterance) st.activeUtterance.finished = true;
+          st.pendingResume = null;
+          notifyListeners();
+        };
+        u.onerror = () => {
+          if (gen !== st.speakGen) return;
+          st.speaking = false;
+          if (st.speakFallbackTimer) { clearTimeout(st.speakFallbackTimer); st.speakFallbackTimer = null; }
+        };
+        st.speaking = true;
+        st.speakFallbackTimer = setTimeout(() => {
+          if (gen !== st.speakGen) return;
+          st.speaking = false;
+          if (st.activeUtterance) st.activeUtterance.finished = true;
+          notifyListeners();
+        }, estMs + 4200);
+        window.speechSynthesis.speak(u);
+      } catch (e) {
+        if (gen === st.speakGen) st.speaking = false;
+      }
+    };
+
     try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(prepareCantoneseTTS(clean));
-      const v = pickVoice();
-      if (v) u.voice = v;
-      u.lang = (v && v.lang) ? v.lang : 'zh-HK';
-      u.rate = clamp(opts.rate || st.rate || 1.02, 0.8, 1.3);
-      u.pitch = 1.02;
-      u.volume = 0.92;
-      u.onstart = () => { st.speaking = true; };
-      u.onend = () => { st.speaking = false; };
-      u.onerror = () => { st.speaking = false; };
-      st.speaking = true;
-      window.speechSynthesis.speak(u);
+      const needCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+      if (needCancel) {
+        window.speechSynthesis.cancel();
+        // 避免 Chrome / Edge 同步 cancel + speak 吞聲 bug，延遲 35ms 發聲最穩陣
+        st.speakDeferTimer = setTimeout(() => {
+          st.speakDeferTimer = null;
+          startSpeech();
+        }, 35);
+      } else {
+        startSpeech();
+      }
       return true;
     } catch (e) {
       st.speaking = false;
       return false;
     }
+  }
+
+  function replayLast() {
+    unlock();
+    const txt = (st.pendingResume && st.pendingResume.text) || st.lastSpokenAny || st.lastSpokeText;
+    if (!txt) return false;
+    st.pendingResume = null;
+    clearResumeTimer();
+    notifyListeners();
+    return speak(txt, { force: true, allowRepeat: true, level: 'cue', important: false });
   }
 
   /* ==================== 四、廣東話口語老師指令與技巧診斷引擎（純函數，可單測） ==================== */
@@ -668,6 +850,8 @@ window.VoiceCoach = (() => {
     get rate() { return st.rate; },
     get voiceURI() { return st.voiceURI; },
     get voices() { return st.voices; },
+    get hasPendingResume() { return !!st.pendingResume; },
+    get lastText() { return (st.pendingResume && st.pendingResume.text) || st.lastSpokenAny || st.lastSpokeText || ''; },
     hasSpeechAPI,
     refreshVoices,
     pickVoice,
@@ -677,6 +861,9 @@ window.VoiceCoach = (() => {
     speakAsync,
     stop,
     bargeIn,
+    onKeyRelease,
+    cancelPendingResume,
+    replayLast,
     setMode,
     toggleMute,
     setVoiceURI,

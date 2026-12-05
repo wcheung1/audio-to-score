@@ -128,6 +128,7 @@ window.Coach = (() => {
     const wantRH = !hand || hand === 'both' || hand === 'rh';
     const wantLH = !hand || hand === 'both' || hand === 'lh';
     const out = [];
+    if (window.GhostHands && GhostHands.ensureAllFingers) GhostHands.ensureAllFingers();
     const push = (list, hName) => {
       for (const n of (list || [])) {
         const q = n.s / 4, e = Math.max(q + 0.125, n.e / 4);
@@ -141,6 +142,7 @@ window.Coach = (() => {
           e,
           bar,
           vel: n.vel || (hName === 'RH' ? 84 : 62),
+          finger: (n.finger >= 1 && n.finger <= 5) ? n.finger : null,
           grace: n.grace || null
         });
       }
@@ -701,13 +703,14 @@ window.Coach = (() => {
     const targets = sub.targets || [];
     let loP = 48, hiP = 84;
     if (targets.length) {
-      const ps = targets.map(t => t.pitch);
+      const ps = targets.flatMap(t => [t.pitch, ...((t.grace || []).map(g => g.pitch).filter(p => p != null))]);
       loP = Math.max(21, Math.floor((Math.min(...ps) - 4) / 12) * 12);
       hiP = Math.min(108, Math.ceil((Math.max(...ps) + 5) / 12) * 12);
       if (hiP - loP < 24) { loP = Math.max(21, loP - 6); hiP = Math.min(108, loP + 36); }
     }
 
-    const kbH = 56;
+    const ghOn = !!(window.GhostHands && GhostHands.enabled);
+    const kbH = ghOn ? 86 : 56;
     const kbY = H - kbH;
     const rollH = kbY - 8;
     const visSec = 2.4;
@@ -832,6 +835,12 @@ window.Coach = (() => {
       ctx.strokeStyle = '#020617';
       ctx.lineWidth = 0.8;
       ctx.strokeRect(kr.x, kr.y + 1, kr.w, kr.h);
+    }
+
+    // v72 疊加半透明俯視導引雙手＋琴鍵 1–5 指法（於示範播放、倒數與待機預覽均清晰可見！）
+    if (ghOn && window.GhostHands && GhostHands.drawOnCoachCanvas) {
+      const qCurCoach = q0 + Math.max(0, curRelSec) / Math.max(0.05, spq);
+      GhostHands.drawOnCoachCanvas(ctx, targets, qCurCoach, kMap, kbY, kbH, W, H, canvas.id || 'coach');
     }
 
     // 左上角模式狀態小水印
@@ -1693,6 +1702,7 @@ window.Coach = (() => {
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <button type="button" class="co-btn primary" id="coEchoStartBtn">🎧 開始示範 → 預備拍 → 輪到我模仿</button>
                   <button type="button" class="co-btn" id="coEchoDemoOnlyBtn">🔊 只聽示範</button>
+                  <button type="button" class="co-btn" id="coEchoHandsBtn" title="喺示範模仿琴鍵顯示／收起俯視導引雙手＋1–5指法（快捷鍵 F2 或 ~ (&#96;)）">👐 示範手：關</button>
                   <button type="button" class="co-btn danger" id="coEchoStopBtn" disabled>■ 停止</button>
                 </div>
               </div>
@@ -1727,6 +1737,7 @@ window.Coach = (() => {
                 </select>
               </label>
               <button type="button" class="co-btn" id="coChainBuildBtn">🧱 重新生成倒推關卡</button>
+              <button type="button" class="co-btn" id="coChainHandsBtn" title="喺倒推串連琴鍵顯示／收起俯視導引雙手＋1–5指法（快捷鍵 F2 或 ~ (&#96;)）">👐 示範手：關</button>
               <span style="flex:1"></span>
               <button type="button" class="co-btn warn sm" id="coChainPracticeBtn">🎯 轉去陪練模式練此關</button>
             </div>
@@ -1790,6 +1801,9 @@ window.Coach = (() => {
 
     $c('coEchoStartBtn').onclick = () => startEchoFlow(false);
     $c('coEchoDemoOnlyBtn').onclick = () => startEchoFlow(true);
+    if ($c('coEchoHandsBtn')) $c('coEchoHandsBtn').onclick = () => { if (window.GhostHands) GhostHands.toggleQuick(); };
+    if ($c('coChainHandsBtn')) $c('coChainHandsBtn').onclick = () => { if (window.GhostHands) GhostHands.toggleQuick(); };
+    if (window.GhostHands && GhostHands.syncAllButtons) GhostHands.syncAllButtons();
     $c('coEchoStopBtn').onclick = stopAllCoachAudio;
     $c('coEchoMicBtn').onclick = toggleMicForCoach;
 
@@ -1913,6 +1927,7 @@ window.Coach = (() => {
     initMidiForCoach();
     if ($c('coachModal')) $c('coachModal').hidden = false;
     switchTab(tab || 'plan');
+    if (window.GhostHands && GhostHands.syncAllButtons) GhostHands.syncAllButtons();
   }
 
   function close() {
@@ -1920,6 +1935,7 @@ window.Coach = (() => {
     stopMicForCoach();
     st.open = false;
     if ($c('coachModal')) $c('coachModal').hidden = true;
+    if (window.GhostHands && GhostHands.syncAllButtons) GhostHands.syncAllButtons();
   }
 
   function bindTopButtons() {
@@ -1939,6 +1955,16 @@ window.Coach = (() => {
     close,
     switchTab,
     getScoreCtx,
+    redrawActiveStage() {
+      if (!st.open) return;
+      if (st.tab === 'echo') {
+        const elapsed = st.echo.phase === 'idle' ? 0 : Math.max(0, (performance.now() - st.echo.phaseStartMs) / 1000);
+        drawCoachCanvas($c('coEchoCanvas'), st.echo, elapsed, st.echo.phase === 'idle' ? '🎧 就緒（可按 F2 / ` 開關示範手）' : '');
+      } else if (st.tab === 'chain') {
+        const elapsed = st.chain.phase === 'idle' ? 0 : Math.max(0, (performance.now() - st.chain.phaseStartMs) / 1000);
+        drawCoachCanvas($c('coChainCanvas'), st.chain, elapsed, st.chain.phase === 'idle' ? '🧱 倒推關卡就緒（可按 F2 / ` 開關示範手）' : '');
+      }
+    },
     extractRangeNotes,
     playClick,
     getMidiNames: () => st.midiNames.slice(),

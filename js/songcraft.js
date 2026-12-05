@@ -745,6 +745,10 @@ window.Songcraft = (() => {
       renderTakeGrid();
     };
     $g('scPadFeel').onchange = e => { padFeel = e.target.value || 'minimal'; };
+    if ($g('scMidiSnd') && window.MidiSoundPref) {
+      $g('scMidiSnd').checked = MidiSoundPref.midiEcho;
+      $g('scMidiSnd').onchange = e => MidiSoundPref.setMidiEcho(e.target.checked);
+    }
     $g('scLoopPlay').onclick = () => startLoop('play');
     $g('scLoopRec').onclick = () => loopMode === 'rec' ? stopLoop() : startLoop('rec');
     $g('scLoopStop').onclick = stopLoop;
@@ -1319,7 +1323,7 @@ window.Songcraft = (() => {
   }
 
   function onMIDI(pitch, vNorm, isOn, fromKb = false) {
-    const playSnd = fromKb || ($g('scMidiSnd') && $g('scMidiSnd').checked);
+    const playSnd = !(window.MidiSoundPref && MidiSoundPref.muteComputerMidi) && (fromKb || ($g('scMidiSnd') && $g('scMidiSnd').checked));
     if (playSnd) {
       if (isOn) Live.ready().then(() => Live.on(pitch, vNorm));
       else Live.off(pitch);

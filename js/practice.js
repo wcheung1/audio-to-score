@@ -33,10 +33,10 @@ window.Practice = (() => {
     seamNote: (()=>{ try{ const v=localStorage.getItem('os.prSeamNote'); return v===null?true:v==='1'; }catch(e){ return true; } })(),
     midiQuickCtrl: (()=>{ try{ const v=localStorage.getItem('os.prMidiQuick'); return v===null?true:v==='1'; }catch(e){ return true; } })(),
     ladder: { stages: [], stageIdx: 0, streak: 0, mastered: false },
-    copilot: { curChunkIdx: -1, chunkErr: 0, chunkStall: 0, stepEnteredAt: 0, pending: null, dismissTimer: null },
+    copilot: { curChunkIdx: -1, chunkErr: 0, chunkStall: 0, stepEnteredAt: 0, pending: null, pendingStepsLeft: 0, dismissTimer: null },
     autoReport: true,     // 完成一段／全曲後自動彈出五維評測報告
     kbInput: true,        // 電腦鍵盤彈奏開關
-    midiSound: true,      // 外接 MIDI 是否同步觸發本機鋼琴音色
+    midiSound: (typeof window !== 'undefined' && window.MidiSoundPref) ? window.MidiSoundPref.midiEcho : false, // v75 同步全域永久設定（預設關，防電鋼琴疊聲）
     octTolerant: false,   // 八度寬容（真琴咪高峰收音建議開）
     micOn: false,
     micSens: 55,          // 15..95（越高越靈敏）
@@ -58,7 +58,8 @@ window.Practice = (() => {
     accompTimers: [],     // Wait mode 中途伴奏排程
 
     // 鍵盤與視覺標記
-    activeKeys: new Map(), // pitch -> {color, until}
+    activeKeys: new Map(),
+    heldKeys: new Set(),  // v85：精準追蹤物理按住中嘅琴鍵，鬆開手即可自動續講被中斷嘅老師說話 // pitch -> {color, until}
     heldKbCodes: new Set(),
     heldMidi: new Set(),
     noteMarks: new Map(),  // noteId -> 'wait'|'ok'|'err'|'fixed'|'timing'
@@ -82,6 +83,7 @@ window.Practice = (() => {
 
     // 預備拍狀態
     countingIn: false,
+    inTransition: false,
     countInTimers: [],
     countInSynth: null,
 
@@ -199,6 +201,9 @@ window.Practice = (() => {
         </div>
         <div class="pr-grp">
           <button type="button" class="pr-btn warn" id="prWeakGo" title="自動揀出錯音最多嘅薄弱小節，設成 A-B 循環並即時重練" disabled>🔥 一鍵重練薄弱小節</button>
+          <button type="button" class="pr-btn" id="prAllFingersBtn" title="一鍵喺五線譜每一粒音顯示／收起全部 1–5 指法數字">🖐️ 補齊譜面1–5</button>
+          <button type="button" class="pr-btn" id="prGhostBtn" title="v72 按需彈出／收起半透明俯視導引雙手＋琴鍵 1–5 指法（電腦快捷鍵：F2 或 ~ (&#96;)；iPad 可篤右側浮動掣）">👐 示範手 (F2)</button>
+          <button type="button" class="pr-btn" id="prMemBtn" title="v76 比賽背譜 6 階段全流程過渡：築基→拆拐杖→遮譜→照妖鏡→空降點→舞台全盲（按歌曲獨立記進度，自動達標由你人手確認升級，隨時退級！）">🏆 比賽背譜</button>
           <button type="button" class="pr-btn" id="prReportBtn" title="查看五維度練琴評測報告、Top 5 薄弱小節同進步曲線">📊 練琴報告</button>
           <button type="button" class="pr-btn" id="prPolishBtn" title="AI 一鍵修音：將啱啱練琴演奏自動修復錯音、微調節奏並加上音樂廳殘響匯出">✨ AI 修音</button>
           <label title="完成全曲後自動彈出五維練琴評測報告（開啟 A-B 循環時會喺背景更新紀錄，唔會打斷循環）"><input type="checkbox" id="prAutoReport" checked> 自動報告</label>
@@ -209,7 +214,8 @@ window.Practice = (() => {
       <div class="pr-row">
         <div class="pr-grp">
           <span class="pr-badge" id="prMidiStat" title="插上 USB MIDI 線 / 電鋼琴會自動偵測">🎹 MIDI：偵測中…</span>
-          <label title="外接 MIDI 鍵盤彈奏時，同步用瀏覽器三角琴發聲（如果電鋼琴本身有喇叭可熄咗佢）"><input type="checkbox" id="prMidiSnd" checked> MIDI 出聲</label>
+          <label title="外接電鋼琴彈奏時，電腦要唔要同步出鋼琴聲（全模式通用並永久記住；有內置喇叭嘅電鋼琴建議保持唔勾）"><input type="checkbox" id="prMidiSnd"> MIDI 回音</label>
+          <button type="button" class="pr-btn" id="prMuteMidiBtn" title="一鍵靜音全部電腦 MIDI 琴聲（只留廣東話老師旁白＋你部真鋼琴聲，跨所有模式生效並永久記住）">🎹 電腦MIDI：開</button>
         </div>
         <div class="pr-grp">
           <label title="直接用電腦鍵盤（A S D F… 白鍵、W E T Y U 黑鍵）或撳下面螢幕琴鍵跟練"><input type="checkbox" id="prKbOn" checked> ⌨️ 電腦鍵盤</label>
@@ -239,6 +245,7 @@ window.Practice = (() => {
             <option value="1.15">1.15x 爽快</option>
           </select>
           <button type="button" class="pr-btn" id="prVoiceTest" title="試聽一把廣東話老師聲，同時喺 iPad 解鎖語音發聲">🔊 試聽</button>
+          <button type="button" class="pr-btn" id="prVoiceReplay" title="重播／續講剛才廣東話老師上一句點評（如彈琴中斷咗可隨時撳呢度聽返）">▶ 重聽上句</button>
         </div>
       </div>
 
@@ -446,6 +453,20 @@ window.Practice = (() => {
           fv.classList.toggle('on', !muted);
           fv.textContent = muted ? '🔇 靜音' : (VoiceCoach.mode === 'coach' ? '👩‍🏫 老師聲' : '🗣️ 指令聲');
         }
+        const hasPending = !!VoiceCoach.hasPendingResume;
+        const hasLast = !!VoiceCoach.lastText;
+        const rBar = $p('prVoiceReplay');
+        if (rBar) {
+          rBar.disabled = !hasLast;
+          rBar.classList.toggle('has-pending', hasPending);
+          rBar.textContent = hasPending ? '▶ 續講上句' : '▶ 重聽上句';
+        }
+        const rFl = $p('prFlVoiceReplay');
+        if (rFl) {
+          rFl.hidden = !hasLast;
+          rFl.classList.toggle('has-pending', hasPending);
+          rFl.textContent = hasPending ? '▶ 續講' : '▶ 重聽';
+        }
       };
       VoiceCoach.onChange(syncVoiceUI);
       VoiceCoach.refreshVoices();
@@ -480,7 +501,16 @@ window.Practice = (() => {
           }
         };
       }
+      if ($p('prVoiceReplay')) {
+        $p('prVoiceReplay').onclick = () => {
+          if (!VoiceCoach.replayLast()) setFeedback('暫時未有上一句老師點評可重播', 'info');
+        };
+      }
     }
+    if ($p('prAllFingersBtn')) $p('prAllFingersBtn').onclick = () => { if (window.GhostHands) GhostHands.toggleAllSheetFingers(); };
+    if ($p('prGhostBtn')) $p('prGhostBtn').onclick = () => { if (window.GhostHands) GhostHands.toggleQuick(); };
+    if ($p('prMemBtn')) $p('prMemBtn').onclick = () => { if (window.MemoryStage) MemoryStage.toggle(); };
+    if (window.GhostHands && GhostHands.syncAllButtons) GhostHands.syncAllButtons();
     if ($p('prReportBtn')) $p('prReportBtn').onclick = () => { if (window.Assess) Assess.openReportFromPractice(); };
     if ($p('prPolishBtn')) $p('prPolishBtn').onclick = () => { if (window.Masterclass) Masterclass.open('polish'); };
     if ($p('prAutoReport')) $p('prAutoReport').onchange = e => { st.autoReport = e.target.checked; };
@@ -504,7 +534,18 @@ window.Practice = (() => {
     };
 
     $p('prKbOn').onchange = e => { st.kbInput = e.target.checked; };
-    $p('prMidiSnd').onchange = e => { st.midiSound = e.target.checked; };
+    $p('prMidiSnd').checked = !!st.midiSound;
+    $p('prMidiSnd').onchange = e => {
+      st.midiSound = e.target.checked;
+      if (window.MidiSoundPref) MidiSoundPref.setMidiEcho(st.midiSound);
+    };
+    if ($p('prMuteMidiBtn')) {
+      $p('prMuteMidiBtn').onclick = () => { if (window.MidiSoundPref) MidiSoundPref.toggleMuteComputerMidi(); };
+    }
+    if (window.MidiSoundPref) {
+      MidiSoundPref.onChange(cfg => { st.midiSound = !!cfg.midiEcho; });
+      MidiSoundPref.syncUI();
+    }
     $p('prOctTol').onchange = e => { st.octTolerant = e.target.checked; };
     $p('prKbOctDn').onclick = () => { KeyMap.shift(-12); updateKbBaseUI(); };
     $p('prKbOctUp').onclick = () => { KeyMap.shift(12); updateKbBaseUI(); };
@@ -852,6 +893,8 @@ window.Practice = (() => {
         <button type="button" class="pr-fl-btn" id="prFlNextChunk" title="跳去下一組 4 小節並循環（例 1–4 → 5–8）">⏭ 下段</button>
         <button type="button" class="pr-fl-btn" id="prFlCombine" title="合併上一段一齊循環串連肌肉記憶（例 5–8 → 1–8）">🔗 合併上段</button>
         <button type="button" class="pr-fl-btn" id="prFlVoice" title="一鍵開關廣東話老師語音旁白">👩‍🏫 老師聲</button>
+        <button type="button" class="pr-fl-btn" id="prFlVoiceReplay" hidden title="重播／續講剛才老師未講完或上一句嘅廣東話點評">▶ 重聽</button>
+        <button type="button" class="pr-fl-btn" id="prFlMuteMidi" title="一鍵靜音電腦 MIDI 琴聲（只留廣東話老師旁白＋真鋼琴聲）">🎹 MIDI聲</button>
       `;
       document.body.appendChild(dock);
 
@@ -860,6 +903,9 @@ window.Practice = (() => {
       $p('prFlNextChunk').onclick = () => quickJumpNextChunk();
       $p('prFlCombine').onclick = () => quickCombinePrevChunk();
       $p('prFlVoice').onclick = () => { if (window.VoiceCoach) VoiceCoach.toggleMute(); };
+      if ($p('prFlVoiceReplay')) $p('prFlVoiceReplay').onclick = () => { if (window.VoiceCoach) VoiceCoach.replayLast(); };
+      $p('prFlMuteMidi').onclick = () => { if (window.MidiSoundPref) MidiSoundPref.toggleMuteComputerMidi(); };
+      if (window.MidiSoundPref) MidiSoundPref.syncUI();
     }
     if (!$p('prCopilotToast')) {
       const toast = document.createElement('div');
@@ -868,13 +914,11 @@ window.Practice = (() => {
       toast.hidden = true;
       toast.innerHTML = `
         <span class="pr-cp-msg" id="prCopilotMsg"></span>
-        <button type="button" class="pr-cp-yes" id="prCopilotAccept">🔁 循環重練</button>
-        <button type="button" class="pr-cp-no" id="prCopilotDismiss">✕ 繼續</button>
+        <button type="button" class="pr-cp-yes" id="prCopilotAccept">🔁 循環</button>
       `;
       document.body.appendChild(toast);
 
       $p('prCopilotAccept').onclick = () => acceptCopilotSuggestion();
-      $p('prCopilotDismiss').onclick = () => dismissCopilotToast();
     }
   }
 
@@ -900,7 +944,23 @@ window.Practice = (() => {
       tog.classList.toggle('on', st.loopOn);
       tog.textContent = st.loopOn ? '🔓 解鎖循環' : '🔁 循環本段';
     }
-    if (nxt) nxt.disabled = st.loopOn && bB >= maxB;
+    if (nxt) {
+      if (window.MemoryStage && MemoryStage.active) {
+        if (MemoryStage.stage === 3 && MemoryStage.isBackward) {
+          nxt.textContent = '⏮ 倒推下組';
+          nxt.disabled = st.loopOn && bA <= 1;
+        } else if (MemoryStage.stage === 5 && MemoryStage.isDropSub) {
+          nxt.textContent = '🎲 抽空降點';
+          nxt.disabled = false;
+        } else {
+          nxt.textContent = '⏭ 下段';
+          nxt.disabled = st.loopOn && bB >= maxB;
+        }
+      } else {
+        nxt.textContent = '⏭ 下段';
+        nxt.disabled = st.loopOn && bB >= maxB;
+      }
+    }
     if (comb) comb.disabled = !st.loopOn || bA <= 1;
   }
 
@@ -954,6 +1014,9 @@ window.Practice = (() => {
 
   function quickJumpNextChunk() {
     if (!st.active || !S.arr) return;
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.jumpNextTarget === 'function') {
+      if (MemoryStage.jumpNextTarget()) return;
+    }
     const chunks = currentChunkList();
     if (!chunks.length) return;
     const curEnd = st.loopOn ? st.loopB : findChunkForBar1(currentActiveBar1()).chunk.barB;
@@ -982,20 +1045,21 @@ window.Practice = (() => {
     if (st.chunkCtrl !== 'copilot' || st.loopOn || st.oneTakeExam) return;
     dismissCopilotToast();
     st.copilot.pending = chunk;
+    st.copilot.pendingStepsLeft = 2; // 只要直接繼續彈落去 2 步就會自動收起，無需撳任何「繼續」掣！
     const toast = $p('prCopilotToast');
     const msgEl = $p('prCopilotMsg');
     const yesBtn = $p('prCopilotAccept');
     if (!toast || !msgEl) return;
     const reasons = [];
-    if (errCnt > 0) reasons.push(`${errCnt} 處錯音`);
-    if (stallCnt > 0) reasons.push(`${stallCnt} 次卡頓`);
-    msgEl.textContent = `💡 第 ${chunk.barA}–${chunk.barB} 節出現 ${reasons.join('、')}，要唔要即刻循環重練？`;
+    if (errCnt > 0) reasons.push(`錯${errCnt}`);
+    if (stallCnt > 0) reasons.push(`卡${stallCnt}`);
+    msgEl.textContent = `💡 m${chunk.barA}–${chunk.barB}${reasons.length ? '（' + reasons.join('·') + '）' : ''}`;
     if (yesBtn) yesBtn.textContent = `🔁 循環 m${chunk.barA}–${chunk.barB}`;
     toast.hidden = false;
     if (window.VoiceCoach && st.mode === 'wait') {
       VoiceCoach.speak(VoiceCoach.buildActionCue('copilot', chunk), { level: 'cue' });
     }
-    st.copilot.dismissTimer = setTimeout(() => dismissCopilotToast(), 9500);
+    st.copilot.dismissTimer = setTimeout(() => dismissCopilotToast(), 7500);
   }
 
   function acceptCopilotSuggestion() {
@@ -1010,6 +1074,7 @@ window.Practice = (() => {
   function dismissCopilotToast() {
     if (st.copilot.dismissTimer) { clearTimeout(st.copilot.dismissTimer); st.copilot.dismissTimer = null; }
     st.copilot.pending = null;
+    st.copilot.pendingStepsLeft = 0;
     const toast = $p('prCopilotToast');
     if (toast) toast.hidden = true;
   }
@@ -1221,6 +1286,7 @@ window.Practice = (() => {
         else if (firstEl) scrollElemIntoView(firstEl);
       }
     }
+    if (window.MemoryStage && MemoryStage.active) MemoryStage.syncCurtains();
   }
 
   function scrollElemIntoView(el) {
@@ -1291,6 +1357,14 @@ window.Practice = (() => {
     if (!st.steps.length) return;
 
     if (window.VoiceCoach) VoiceCoach.unlock();
+    st.inTransition = false;
+    // v82 修復：Stage 6 舞台全盲重考時，不論撳頂部開始掣、陪練開始掣定空白鍵，都自動重新掛上正式比賽「一 Take 過」標記！
+    if (window.MemoryStage && MemoryStage.active && MemoryStage.stage === 6 && !st.oneTakeExam) {
+      st.oneTakeExam = { goalMode: 'comp', autoPdf: true };
+      st.autoReport = true;
+      st.countIn = true;
+      syncOneTakeUI();
+    }
     st.running = true;
     document.body.classList.add('pr-running');
     st.copilot.curChunkIdx = -1;
@@ -1299,6 +1373,7 @@ window.Practice = (() => {
     st.copilot.stepEnteredAt = performance.now();
     updateStartBtn();
     syncFloatDockUI();
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.onRunStateChanged === 'function') MemoryStage.onRunStateChanged(true);
     if (typeof window.syncPureFloatDot === 'function') window.syncPureFloatDot();
     if (st.autoPure && typeof window.setPureMode === 'function') {
       st._pureByStart = true;
@@ -1331,15 +1406,16 @@ window.Practice = (() => {
       st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
       paintScoreMarks();
 
-      if ($p('prMetro') && $p('prMetro').checked && !S.metronome) {
-        S.metronome = true;
-        if ($p('metro')) $p('metro').checked = true;
+      if ($p('prMetro')) {
+        S.metronome = !!$p('prMetro').checked;
+        if ($p('metro')) $p('metro').checked = S.metronome;
       }
       S.speed = st.speed;
       buildPart();
       seekQ(startQ);
       highlight(startQ);
 
+      if (window.VoiceCoach && typeof VoiceCoach.cancelPendingResume === 'function') VoiceCoach.cancelPendingResume();
       if (st.countIn) {
         runCountIn(() => {
           if (!st.running || !st.active || st.mode !== 'tempo') return;
@@ -1358,14 +1434,21 @@ window.Practice = (() => {
     st.countingIn = true;
     const B = S.arr.B || 4;
     const beatMs = (60 / (S.arr.bpm * st.speed)) * 1000;
-    const click = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }, volume: -6 }).toDestination();
+    const isSilentFlash = !!(window.TunerFlash && TunerFlash.flashOn && !S.metronome);
+    const useWoodblock = !isSilentFlash && !!S._softWoodblock && typeof window.playSoftWoodblock === 'function';
+    const click = (!isSilentFlash && !useWoodblock)
+      ? new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }, volume: -6 }).toDestination()
+      : null;
     st.countInSynth = click;
 
     for (let i = 0; i < B; i++) {
       const tid = setTimeout(() => {
         if (!st.countingIn) return;
-        showCountInBanner(String(i + 1), `預備拍（${Math.round(st.speed * 100)}% 速度）`);
-        try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n'); } catch (e) {}
+        const modeTag = isSilentFlash ? '💡 閃光預備拍' : (useWoodblock ? '🪵 柔和木魚預備拍' : '預備拍');
+        showCountInBanner(String(i + 1), `${modeTag}（${Math.round(st.speed * 100)}% 速度）`);
+        if (window.TunerFlash && TunerFlash.flashOn) TunerFlash.pulseBeat(i === 0);
+        if (useWoodblock) window.playSoftWoodblock(i === 0);
+        else if (click) try { click.triggerAttackRelease(i === 0 ? 'C6' : 'G5', '32n'); } catch (e) {}
       }, Math.round(i * beatMs));
       st.countInTimers.push(tid);
     }
@@ -1373,19 +1456,22 @@ window.Practice = (() => {
       st.countingIn = false;
       hideCountInBanner();
       if (st.countInSynth === click) st.countInSynth = null;
-      try { click.dispose(); } catch (e) {}
+      if (click) try { click.dispose(); } catch (e) {}
       onDone();
     }, Math.round(B * beatMs));
     st.countInTimers.push(endTid);
   }
 
-  function stopRun(silent) {
+  function stopRun(silent, keepVoice) {
     clearCountInTimers();
     clearAccompTimers();
+    st.heldKeys.clear();
+    st.inTransition = false;
     st.running = false;
     document.body.classList.remove('pr-running');
     updateStartBtn();
     syncFloatDockUI();
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.onRunStateChanged === 'function') MemoryStage.onRunStateChanged(false);
     if (typeof window.syncPureFloatDot === 'function') window.syncPureFloatDot();
     if (S.playing) pause();
     if (!silent && st._pureByStart && typeof window.setPureMode === 'function') {
@@ -1393,7 +1479,7 @@ window.Practice = (() => {
       window.setPureMode(false);
     }
     if (silent) {
-      if (window.VoiceCoach) VoiceCoach.stop(false);
+      if (!keepVoice && window.VoiceCoach) VoiceCoach.stop(false);
     } else {
       setFeedback('已暫停陪練（按 Space 繼續）', 'info');
       if (window.VoiceCoach && VoiceCoach.mode === 'coach' && st.passEvents.length >= 6) {
@@ -1446,14 +1532,20 @@ window.Practice = (() => {
     const stallFlag = !!(st.running && idx > 0 && st.copilot.stepEnteredAt > 0 && (nowEws - st.copilot.stepEnteredAt) > dynStallMs);
     st.copilot.stepEnteredAt = nowEws;
     copilotTrackProgress(cur.bar + 1, false, stallFlag);
+    if (stallFlag && window.MemoryStage && MemoryStage.active) MemoryStage.onPeekNeeded(cur.bar, 'stall');
+    if (st.running && window.MemoryStage && MemoryStage.active && typeof MemoryStage.onPlayheadProgress === 'function') {
+      const [rbA, rbB] = rangeBars();
+      MemoryStage.onPlayheadProgress(cur.bar, rbA - 1, rbB - 1);
+    }
     highlight(toPlayQ(cur.q));
     updateWaitPrompt();
     paintScoreMarks();
     syncFloatDockUI();
 
-    if (cur.targets.length) {
-      const avgP = Math.round(cur.targets.reduce((a, t) => a + t.pitch, 0) / cur.targets.length);
-      try { kbFollow(cur.targets[0].hand, avgP); } catch (e) {}
+    if (cur.targets.length && typeof window.kbEnsureVisible === 'function') {
+      const curPs = cur.targets.map(t => t.pitch).concat(cur.gracePitches || []);
+      const futurePs = st.steps.slice(idx + 1, idx + 36).map(sp => sp.targets.map(t => t.pitch).concat(sp.gracePitches || []));
+      try { window.kbEnsureVisible(curPs, futurePs); } catch (e) {}
     }
 
     if (playAccompNow && cur.accomp.length && sampler) {
@@ -1535,6 +1627,91 @@ window.Practice = (() => {
     st.lastPassSnapshot = passSnap;
     const shouldAutoReport = !!(window.Assess && st.autoReport && passSnap.events.length > 0);
 
+    let memVoiceOverride = null;
+    if (window.MemoryStage && MemoryStage.active) {
+      if (typeof MemoryStage.onPlayheadProgress === 'function') {
+        const [rbA, rbB] = rangeBars();
+        MemoryStage.onPlayheadProgress(rbB, rbA - 1, rbB - 1);
+      }
+      const memRes = MemoryStage.onPassFinished(passSnap, {
+        acc,
+        wrong: st.passWrong,
+        loopOn: st.loopOn,
+        range: rangeBars(),
+        mode: st.mode,
+        hand: st.hand,
+        speed: st.speed,
+        oneTake: !!st.oneTakeExam
+      });
+      if (memRes && memRes.voiceOverride) memVoiceOverride = memRes.voiceOverride;
+      if (memRes && memRes.handled) {
+        // Stage 1–5：背景靜默更新五維評測與進步曲線（絕唔自動彈出計分表打斷背譜節奏，隨時可手動撳「📊 練琴報告」查看）
+        if (window.Assess && passSnap.events.length > 0) {
+          Assess.onPracticePassDone(passSnap, { autoOpen: false, fromLoop: st.loopOn });
+        }
+        if (memRes.feedback) setFeedback(memRes.feedback, memRes.fbKind || 'ok');
+        if (memRes.restartLoop) {
+          if (st.mode === 'wait') {
+            st.running = false;
+            st.inTransition = true;
+            const tid = setTimeout(() => {
+              st.inTransition = false;
+              if (!st.active) return;
+              st.running = true;
+              document.body.classList.add('pr-running');
+              st.noteMarks.clear();
+              st.passHit = 0; st.passWrong = 0;
+              st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
+              if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.resetClearedBars === 'function') MemoryStage.resetClearedBars();
+              enterWaitStep(0, true);
+              updateStartBtn();
+            }, 720);
+            st.accompTimers.push(tid);
+          } else {
+            const [bA] = rangeBars();
+            const startQ = toPlayQ((bA - 1) * S.arr.B);
+            for (const tn of st.tempoNotes) { tn.status = 'pending'; tn.dtMs = null; st.noteMarks.delete(tn.id); }
+            st.passHit = 0; st.passWrong = 0;
+            st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = performance.now();
+            paintScoreMarks();
+            seekQ(startQ);
+            highlight(startQ);
+          }
+        } else if (memRes.resetToStart) {
+          stopRun(true, true);
+          st.noteMarks.clear();
+          st.stepIdx = 0;
+          st.hitInStep.clear();
+          st.hitGraceInStep.clear();
+          st.stepHadErr = false;
+          st.passHit = 0; st.passWrong = 0;
+          st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = 0;
+          rebuildTargets();
+          if (S.arr) {
+            const [rbA] = rangeBars();
+            const startQ0 = toPlayQ((rbA - 1) * S.arr.B);
+            try { seekQ(startQ0); highlight(startQ0); } catch (e) {}
+            if (typeof window.ensureSystemView === 'function') {
+              window.ensureSystemView(rbA - 1, { force: true, loopRange: getLoopBarRange() });
+            }
+          }
+          if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.resetClearedBars === 'function') {
+            MemoryStage.resetClearedBars();
+          }
+          paintScoreMarks();
+          if (memRes.feedback) setTargetPrompt(memRes.feedback);
+          if (memRes.pendingTransition) st.inTransition = true;
+        } else if (memRes.pendingTransition) {
+          stopRun(true, true);
+          st.inTransition = true;
+        }
+        if (memRes.voice && !memRes.suppressVoice && window.VoiceCoach) {
+          VoiceCoach.speak(memRes.voice, { level: 'cue', important: memRes.important !== false, allowRepeat: true });
+        }
+        return;
+      }
+    }
+
     if (st.loopOn && st.chunkCtrl === 'ladder' && st.ladder.stages.length && !st.oneTakeExam) {
       const curLadStage = st.ladder.stages[st.ladder.stageIdx] || { barA: st.loopA, barB: st.loopB, goal: 3 };
       const ladRes = advanceChunkLadderState(st.ladder, acc, st.passWrong);
@@ -1549,7 +1726,7 @@ window.Practice = (() => {
           goal: curLadStage.goal,
           nextStage: st.ladder.stages[st.ladder.stageIdx]
         });
-        if (line) VoiceCoach.speak(line, { level: 'cue' });
+        if (line) VoiceCoach.speak(line, { level: 'cue', important: true, allowRepeat: true });
       }
       syncLadderUI();
       syncFloatDockUI();
@@ -1605,7 +1782,7 @@ window.Practice = (() => {
           acc, speed: st.speed, loopOn: true, barA: rbA, barB: rbB,
           loops: st.stats.loops, speedBumpedTo
         });
-        if (line) VoiceCoach.speak(line, { level: 'cue' });
+        if (line) VoiceCoach.speak(line, { level: 'cue', important: true, allowRepeat: true });
       }
       // v68 修正：A-B 循環期間唔會強行叫停彈出報告（只喺背景同步數據俾「📊 練琴報告」隨時查看），讓循環同自動遞增速順暢運作！
       if (window.Assess && passSnap.events.length > 0) {
@@ -1633,12 +1810,16 @@ window.Practice = (() => {
         seekQ(startQ);
       }
     } else {
-      stopRun(true);
+      stopRun(true, !!memVoiceOverride);
       setTargetPrompt(`🎉 練習完成！命中 ${st.stats.hit}、錯音 ${st.stats.wrong}、準確率 ${calcOverallAcc()}%`);
       if (window.VoiceCoach) {
-        const [rbA, rbB] = rangeBars();
-        const line = VoiceCoach.buildPassCoaching(passSnap, { acc, speed: st.speed, loopOn: false, barA: rbA, barB: rbB });
-        if (line) VoiceCoach.speak(line, { level: 'cue' });
+        if (memVoiceOverride) {
+          VoiceCoach.speak(memVoiceOverride, { level: 'cue', important: true, allowRepeat: true });
+        } else {
+          const [rbA, rbB] = rangeBars();
+          const line = VoiceCoach.buildPassCoaching(passSnap, { acc, speed: st.speed, loopOn: false, barA: rbA, barB: rbB });
+          if (line) VoiceCoach.speak(line, { level: 'cue', important: true, allowRepeat: true });
+        }
       }
       const otMeta = st.oneTakeExam ? { ...st.oneTakeExam } : null;
       if (otMeta) {
@@ -1671,6 +1852,7 @@ window.Practice = (() => {
     if (!st.active) return;
     if (!isDown) {
       st.activeKeys.delete(pitch);
+      st.heldKeys.delete(pitch);
       const activeEv = st.activeHitEvents.get(pitch);
       if (activeEv && activeEv.tOff == null) {
         const nowOff = performance.now();
@@ -1678,8 +1860,14 @@ window.Practice = (() => {
         activeEv.heldMs = Math.max(15, Math.round(nowOff - activeEv.t));
         st.activeHitEvents.delete(pitch);
       }
+      if (window.VoiceCoach && typeof VoiceCoach.onKeyRelease === 'function') {
+        VoiceCoach.onKeyRelease(st.heldKeys.size, { isTempoPlaying: st.running && st.mode === 'tempo' });
+      }
       return;
     }
+
+    if (source !== 'mic') st.heldKeys.add(pitch);
+    if (st.inTransition) return;
 
     if (!st.running) {
       if (st.mode === 'wait' && st.steps.length) {
@@ -1699,11 +1887,20 @@ window.Practice = (() => {
         startRun();
       } else {
         markKeyVisual(pitch, '#facc15', 350);
+        setFeedback('⏸ 跟拍模式尚未開始：請按「▶ 開始陪練」（或頂部綠色「▶ 開始」／空白鍵）等預備拍完先落手！', 'info');
+        if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.notifyTempoNotStarted === 'function') {
+          MemoryStage.notifyTempoNotStarted();
+        }
         return;
       }
     }
     if (st.countingIn) return;
-    if (window.VoiceCoach) VoiceCoach.bargeIn();
+    if (window.VoiceCoach) {
+      VoiceCoach.bargeIn({ heldCount: st.heldKeys.size });
+      if (source === 'mic' && typeof VoiceCoach.onKeyRelease === 'function') {
+        VoiceCoach.onKeyRelease(st.heldKeys.size, { isTempoPlaying: st.running && st.mode === 'tempo' });
+      }
+    }
 
     const now = performance.now();
     if (st.mode === 'wait') {
@@ -2078,6 +2275,11 @@ window.Practice = (() => {
 
       const allDone = cur.targets.every(t => st.hitInStep.has(t.pitch));
       if (allDone) {
+        if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.onStepHit === 'function') MemoryStage.onStepHit(cur.bar);
+        if (st.copilot.pending) {
+          st.copilot.pendingStepsLeft = (st.copilot.pendingStepsLeft || 1) - 1;
+          if (st.copilot.pendingStepsLeft <= 0) dismissCopilotToast();
+        }
         st.prevStepPitches = new Set(cur.targets.map(t => t.pitch));
         st.lastStepAdvanceAt = now;
         const nextIdx = st.stepIdx + 1;
@@ -2127,6 +2329,7 @@ window.Practice = (() => {
     st.stats.streak = 0;
     recordBarError(cur.bar);
     if (!isBackReplay) copilotTrackProgress(cur.bar + 1, true, false);
+    if (!isBackReplay && window.MemoryStage && MemoryStage.active) MemoryStage.onPeekNeeded(cur.bar, 'err');
     markKeyVisual(pitch, isBackReplay ? '#f59e0b' : '#ef4444', 650);
 
     for (const t of cur.targets) {
@@ -2214,6 +2417,7 @@ window.Practice = (() => {
     }
 
     const curBar = Math.max(0, Math.min((S.arr.totalBars || 1) - 1, Math.floor(qNow / (S.arr.B || 4))));
+    if (window.MemoryStage && MemoryStage.active) MemoryStage.onPeekNeeded(curBar, 'err');
     st.stats.wrong++;
     st.passWrong++;
     st.stats.streak = 0;
@@ -2263,6 +2467,11 @@ window.Practice = (() => {
     const nextUp = st.tempoNotes.find(tn => tn.status === 'pending' && effQ(tn.q) >= qScore - 0.15);
     if (nextUp) {
       setTargetPrompt(`第 ${nextUp.bar + 1} 小節・下個音：${nextUp.hand === 'RH' ? '右' : '左'} ${noteName(nextUp.pitch)}${nextUp.finger ? `(${nextUp.finger})` : ''}`);
+      if (typeof window.kbEnsureVisible === 'function' && S.kb && (nextUp.pitch < S.kb.lo || nextUp.pitch > S.kb.hi)) {
+        const upIdx = st.tempoNotes.indexOf(nextUp);
+        const fut = st.tempoNotes.slice(upIdx + 1, upIdx + 40).map(x => [x.pitch]);
+        try { window.kbEnsureVisible([nextUp.pitch], fut); } catch (e) {}
+      }
     }
 
     if (dirty) {
@@ -2270,7 +2479,12 @@ window.Practice = (() => {
       updateStatsUI();
     }
 
-    const [, bB] = rangeBars();
+    const [bA, bB] = rangeBars();
+    if (window.MemoryStage && MemoryStage.active && typeof MemoryStage.onPlayheadProgress === 'function') {
+      const B = (S.arr && S.arr.B) || 4;
+      const curBar0 = Math.max(bA - 1, Math.min(bB - 1, Math.floor(qScore / B + 1e-6)));
+      MemoryStage.onPlayheadProgress(curBar0, bA - 1, bB - 1, qScore, B);
+    }
     const maxB = (S.arr && S.arr.totalBars) || 1;
     const endQ = bB * S.arr.B;
     const hasSeam = !!(st.loopOn && st.seamNote && bB < maxB);
@@ -2405,7 +2619,7 @@ window.Practice = (() => {
     }
     const o = opts || {};
     if (!st.active) open();
-    stopRun(false);
+    stopRun(true, !!o.keepVoice);
 
     // 強制設定考場條件：Tempo Mode（無逐音等待）、100% 原速、全曲（關閉 A-B 循環）、關閉提示音、1 小節預備拍、完場自動出報告
     const { rh, lh } = getHandSourceLists();
@@ -2443,9 +2657,21 @@ window.Practice = (() => {
     st.activeHitEvents.clear();
     st.passSkips = 0;
     rebuildTargets();
+    if (S.arr) {
+      const startQ0 = toPlayQ(0);
+      try { seekQ(startQ0); highlight(startQ0); } catch (e) {}
+      if (typeof window.ensureSystemView === 'function') {
+        window.ensureSystemView(0, { force: true, loopRange: getLoopBarRange() });
+      }
+    }
     paintScoreMarks();
-    startRun();
-    setFeedback(`🎭 模擬考場一 Take 過開始！聽完 1 小節預備拍即一口氣彈完整首曲，完場直接出評分紙！`, 'info');
+    syncFloatDockUI();
+    if (o.autoStart !== false) {
+      startRun();
+      setFeedback(`🎭 模擬考場一 Take 過開始！聽完 1 小節預備拍即一口氣彈完整首曲，完場直接出評分紙！`, 'info');
+    } else {
+      setFeedback(`🏆 舞台全盲一 Take 過已就緒（100% 原速）：撳綠色「▶ 開始」或空白鍵即開始 1 節預備拍！`, 'info');
+    }
   }
 
   function practiceWeakest() {
@@ -2580,7 +2806,8 @@ window.Practice = (() => {
         }
       }
       st.heldMidi.add(pitch);
-      if (st.midiSound) {
+      const allowMidiSnd = st.midiSound && !(window.MidiSoundPref && MidiSoundPref.muteComputerMidi);
+      if (allowMidiSnd) {
         ensureSampler().then(() => {
           if (sampler) try { if (typeof window.setPianoLiveBrightness === 'function') window.setPianoLiveBrightness(vel / 127); sampler.triggerAttack(Tone.Frequency(pitch, 'midi').toNote(), Tone.immediate(), Math.max(0.15, vel / 127)); } catch (e) {}
         });
@@ -2836,6 +3063,7 @@ window.Practice = (() => {
       return;
     }
     buildUI();
+    if (window.VoiceCoach) VoiceCoach.unlock();
     if (S.editing && typeof Ed !== 'undefined') Ed.stop();
     if (S.playing) pause();
 
@@ -2865,6 +3093,7 @@ window.Practice = (() => {
       st.eventLog = [];
     }
     clampLoopBars();
+    if (typeof window.kbFitScore === 'function') window.kbFitScore(false);
     indexScoreSvg();
     rebuildTargets();
     paintScoreMarks();
@@ -2892,6 +3121,7 @@ window.Practice = (() => {
       window.setPureMode(false);
     }
     dismissCopilotToast();
+    if (window.MemoryStage && MemoryStage.onPracticeClose) MemoryStage.onPracticeClose();
     document.body.classList.remove('practicing', 'pr-running');
     if ($p('practiceBar')) $p('practiceBar').hidden = true;
     if ($p('btnPractice')) $p('btnPractice').classList.remove('on');
@@ -2943,6 +3173,7 @@ window.Practice = (() => {
   return {
     get active() { return st.active; },
     get running() { return st.running; },
+    get mode() { return st.mode; },
     open,
     close,
     toggle,
@@ -2958,9 +3189,130 @@ window.Practice = (() => {
     keyHighlights,
     focusWeakRange,
     startOneTakeExam,
+    startRun,
+    stopRun,
+    getSvgByBar: () => st.svgByBar,
+    getSvgByNoteId: () => st.svgByNoteId,
+    flashHintKeys(pitches, ms = 1450) {
+      for (const p of (pitches || [])) markKeyVisual(p, '#facc15', ms);
+    },
+    getNextTargetInfo() {
+      if (!S.arr) return null;
+      if (st.mode === 'wait' && st.steps.length) {
+        const cur = st.steps[st.stepIdx] || st.steps[0];
+        if (!cur) return null;
+        const rem = cur.targets.filter(t => !st.hitInStep.has(t.pitch));
+        const list = rem.length ? rem : cur.targets;
+        return {
+          bar: cur.bar,
+          q: cur.q,
+          hand: st.hand,
+          speed: st.speed,
+          targets: list.map(t => ({ id: t.id, pitch: t.pitch, hand: t.hand, name: noteName(t.pitch), finger: t.finger || null }))
+        };
+      }
+      if (st.tempoNotes.length) {
+        const qNow = toScoreQ(curQ());
+        const nextTn = st.tempoNotes.find(tn => tn.status === 'pending' && effQ(tn.q) >= qNow - 0.15) || st.tempoNotes[0];
+        if (!nextTn) return null;
+        const sameBeat = st.tempoNotes.filter(tn => tn.status === 'pending' && Math.abs(tn.q - nextTn.q) < 0.04);
+        return {
+          bar: nextTn.bar,
+          q: nextTn.q,
+          hand: st.hand,
+          speed: st.speed,
+          targets: sameBeat.map(t => ({ id: t.id, pitch: t.pitch, hand: t.hand, name: noteName(t.pitch), finger: t.finger || null }))
+        };
+      }
+      return null;
+    },
+    configureForMemory(cfg) {
+      if (!S.arr) return;
+      const o = cfg || {};
+      if (!st.active) open();
+      stopRun(true, !!o.keepVoice);
+      if (o.metroStyle === 'flash') {
+        S._softWoodblock = false;
+        S.metronome = false;
+        if ($p('prMetro')) $p('prMetro').checked = false;
+        if ($p('metro')) $p('metro').checked = false;
+        if (window.TunerFlash && typeof TunerFlash.setFlash === 'function') TunerFlash.setFlash(true);
+      } else if (o.metroStyle === 'soft') {
+        S._softWoodblock = true;
+        S.metronome = true;
+        if ($p('prMetro')) $p('prMetro').checked = true;
+        if ($p('metro')) $p('metro').checked = true;
+        if (window.TunerFlash && typeof TunerFlash.setFlash === 'function') TunerFlash.setFlash(false);
+      } else if (o.metroStyle === 'off') {
+        S._softWoodblock = false;
+        S.metronome = false;
+        if ($p('prMetro')) $p('prMetro').checked = false;
+        if ($p('metro')) $p('metro').checked = false;
+        if (window.TunerFlash && typeof TunerFlash.setFlash === 'function') TunerFlash.setFlash(false);
+      }
+      if (o.oneTake) {
+        startOneTakeExam({ goalMode: 'comp', autoPdf: true, autoStart: !!o.autoStart, keepVoice: !!o.keepVoice });
+        return;
+      }
+      st.oneTakeExam = null;
+      syncOneTakeUI();
+      if (o.mode === 'wait' || o.mode === 'tempo') {
+        st.mode = o.mode;
+        if ($p('prMode')) $p('prMode').value = st.mode;
+      }
+      if (o.hand === 'both' || o.hand === 'rh' || o.hand === 'lh') {
+        st.hand = o.hand;
+        if ($p('prHand')) $p('prHand').value = st.hand;
+      }
+      if (typeof o.speed === 'number' && isFinite(o.speed)) {
+        setPracticeSpeed(o.speed);
+        if ($p('prSpeed')) {
+          const sv = String(o.speed);
+          if ([...$p('prSpeed').options].some(opt => opt.value === sv)) $p('prSpeed').value = sv;
+        }
+      }
+      if (o.seamOn != null) {
+        st.seamNote = !!o.seamOn;
+        if ($p('prSeamOn')) $p('prSeamOn').checked = st.seamNote;
+      }
+      const maxB = S.arr.totalBars || 1;
+      st.loopOn = !!o.loopOn;
+      st.loopA = Math.max(1, Math.min(maxB, Math.round(o.loopA || 1)));
+      st.loopB = Math.max(st.loopA, Math.min(maxB, Math.round(o.loopB || maxB)));
+      if ($p('prLoopOn')) $p('prLoopOn').checked = st.loopOn;
+      if ($p('prLoopA')) $p('prLoopA').value = st.loopA;
+      if ($p('prLoopB')) $p('prLoopB').value = st.loopB;
+      syncModeUI();
+      st.noteMarks.clear();
+      st.stepIdx = 0;
+      st.hitInStep.clear();
+      st.passHit = 0; st.passWrong = 0;
+      st.passEvents = []; st.passPedalEvents = []; st.activeHitEvents.clear(); st.passSkips = 0; st.passStartAt = 0;
+      rebuildTargets();
+      if (S.arr) {
+        const startQ0 = toPlayQ((st.loopA - 1) * S.arr.B);
+        try { seekQ(startQ0); highlight(startQ0); } catch (e) {}
+      }
+      paintScoreMarks();
+      syncFloatDockUI();
+      if (typeof window.ensureSystemView === 'function') {
+        window.ensureSystemView(st.loopA - 1, { force: true, loopRange: getLoopBarRange() });
+      }
+      if (o.autoStart) startRun();
+    },
     setPracticeSpeed,
     syncSwingUI,
     getLoopBarRange,
+    getCurrentWaitContext() {
+      const cur = st.steps[st.stepIdx] || null;
+      return {
+        mode: st.mode,
+        hand: st.hand,
+        running: st.running,
+        waitQ: (st.mode === 'wait' && cur) ? cur.q : null,
+        bar: cur ? cur.bar : null
+      };
+    },
     _v61Test: { buildChunkGroups, buildChunkLadder, advanceChunkLadderState },
     getSessionData() {
       const liveSnap = buildPassSnapshot(false);

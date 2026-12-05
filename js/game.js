@@ -450,14 +450,17 @@ window.PianoGame = (() => {
   function onNoteInput(pitch, velocity, isDown, source) {
     if (!st.open) return;
 
+    const canPlayKeySnd = st.playSound && source !== 'mic'
+      && !(window.MidiSoundPref && MidiSoundPref.muteComputerMidi)
+      && (source !== 'midi' || !window.MidiSoundPref || MidiSoundPref.midiEcho);
     if (!isDown) {
       st.pressedKeys.delete(pitch);
-      if (st.playSound && source !== 'mic' && typeof Live !== 'undefined') Live.off(pitch);
+      if (source !== 'mic' && typeof Live !== 'undefined') Live.off(pitch);
       return;
     }
 
-    // 發聲
-    if (st.playSound && source !== 'mic' && typeof Live !== 'undefined') {
+    // 發聲（接駁電鋼琴 MIDI 時自動跟隨全域 MIDI 回音／靜音設定，絕唔疊聲）
+    if (canPlayKeySnd && typeof Live !== 'undefined') {
       Live.ready().then(() => Live.on(pitch, clamp(velocity || 0.82, 0.2, 1.0)));
     }
 
