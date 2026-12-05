@@ -1305,14 +1305,18 @@ window.PianoGame = (() => {
       });
       const stream = mh.stream;
       const ctx = mh.ctx;
-      const src = ctx.createMediaStreamSource(stream);
+      const chain = mh.buildPreampChain ? mh.buildPreampChain(ctx) : null;
+      const src = chain ? chain.source : ctx.createMediaStreamSource(stream);
+      const feed = chain ? chain.output : src;
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 4096;
       analyser.smoothingTimeConstant = 0.22;
-      src.connect(analyser);
+      feed.connect(analyser);
       mh.connectSilentSink(analyser);
 
       st.micHandle = mh;
+      st.micChain = chain;
+      st.micNoiseTracker = window.MicHelper ? MicHelper.createNoiseTracker() : null;
       st.micSource = src;
       st.micStream = stream;
       st.micCtx = ctx;
@@ -1374,11 +1378,13 @@ window.PianoGame = (() => {
     const tb = st.micTimeBuf;
     for (let i = 0; i < tb.length; i += 4) sumSq += tb[i] * tb[i];
     const rms = Math.sqrt(sumSq / (tb.length / 4));
-    const lvlPct = clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
+    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
     if ($g('gmMicLvl')) $g('gmMicLvl').style.width = lvlPct + '%';
 
-    const dbFloor = -34 - st.micSens * 0.44;
-    const minRms = 0.0022 + (100 - st.micSens) * 0.00018;
+    const nt = st.micNoiseTracker ? st.micNoiseTracker.update(rms, st.micFreqBuf) : { noiseRms: 0.001, specDb: -76 };
+    const sensNorm = clamp((st.micSens - 15) / 80, 0, 1);
+    const minRms = Math.max(nt.noiseRms * (3.1 - sensNorm * 1.65), 0.00045);
+    const dbFloor = clamp(nt.specDb + (19 - sensNorm * 11), -92, -38);
     if (rms < minRms) {
       st.micHold.fill(0);
       st.micPrevE.fill(0);

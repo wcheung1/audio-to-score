@@ -39,7 +39,9 @@ window.Practice = (() => {
     midiSound: (typeof window !== 'undefined' && window.MidiSoundPref) ? window.MidiSoundPref.midiEcho : false, // v75 同步全域永久設定（預設關，防電鋼琴疊聲）
     octTolerant: false,   // 八度寬容（真琴咪高峰收音建議開）
     micOn: false,
-    micSens: 55,          // 15..95（越高越靈敏）
+    micSens: (window.MicHelper && MicHelper.isMobile()) ? 68 : 55,
+    micChain: null,
+    micNoiseTracker: null,          // 15..95（越高越靈敏）
 
     // 樂譜目標結構
     steps: [],            // Wait mode steps: [{q, bar, targets:[{id,pitch,hand,q,e}], accomp:[{pitch,q,e,vel}]}]
@@ -234,8 +236,19 @@ window.Practice = (() => {
           <span class="pr-badge" id="prKbBase">A=C4</span>
         </div>
         <div class="pr-grp">
-          <button type="button" class="pr-btn" id="prMicBtn" title="開咪聽真鋼琴彈奏（建議盡量放近鋼琴，並保持環境安靜）">🎙 真琴收音：關</button>
-          <label title="向右拉越靈敏，環境有雜音就向左拉低啲">靈敏度 <input type="range" id="prMicSens" min="15" max="95" value="55"></label>
+          <button type="button" class="pr-btn" id="prMicBtn" title="開咪聽真鋼琴／數碼鋼琴彈奏（v89 內置數碼前置放大＋自動底噪追蹤，iPad／Android 正常音量都收得清！）">🎙 真琴收音：關</button>
+          <label title="v89 數碼前置放大（附防爆音限幅）：iPad／手機預設 6x，太細聲可揀 8x–12x，太大聲揀 1x–4x">放大
+            <select id="prMicGain">
+              <option value="1">1x 原聲</option>
+              <option value="2.5">2.5x 電腦</option>
+              <option value="4">4x</option>
+              <option value="6">6x 平板</option>
+              <option value="8">8x 強</option>
+              <option value="10">10x 超強</option>
+              <option value="12">12x 極強</option>
+            </select>
+          </label>
+          <label title="向右拉越靈敏，環境有雜音就向左拉低啲">靈敏度 <input type="range" id="prMicSens" min="15" max="95" value="65"></label>
           <span class="pr-mic-meter" title="咪高峰即時音量"><i id="prMicLvl"></i></span>
           <span class="pr-mic-notes" id="prMicNotes">—</span>
           <label title="真琴收音偶爾會將泛音高／低八度：開咗就只要音名啱都當命中"><input type="checkbox" id="prOctTol"> 八度寬容</label>
@@ -564,7 +577,22 @@ window.Practice = (() => {
     $p('prKbOctUp').onclick = () => { KeyMap.shift(12); updateKbBaseUI(); };
 
     $p('prMicBtn').onclick = () => st.micOn ? stopMic() : startMic();
+    if ($p('prMicSens')) $p('prMicSens').value = String(st.micSens);
     $p('prMicSens').oninput = e => { st.micSens = +e.target.value; };
+    if ($p('prMicGain') && window.MicHelper) {
+      const syncPrGain = g => {
+        const sel = $p('prMicGain');
+        if (!sel) return;
+        const sv = String(g);
+        if ([...sel.options].some(o => o.value === sv)) sel.value = sv;
+      };
+      syncPrGain(MicHelper.getPreampGain());
+      MicHelper.onPreampChange(syncPrGain);
+      $p('prMicGain').onchange = e => {
+        const g = MicHelper.setPreampGain(+e.target.value);
+        if (st.micOn) setFeedback(`🎙 數碼前置放大已調至 ${g}x（自動防爆音＋底噪追蹤運作中）`, 'info');
+      };
+    }
 
     syncModeUI();
     updateKbBaseUI();
@@ -3637,20 +3665,24 @@ window.Practice = (() => {
       });
       const stream = mh.stream;
       const ctx = mh.ctx;
-      const src = ctx.createMediaStreamSource(stream);
+      const chain = mh.buildPreampChain ? mh.buildPreampChain(ctx) : null;
+      const src = chain ? chain.source : ctx.createMediaStreamSource(stream);
+      const feed = chain ? chain.output : src;
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 8192;
-      analyser.smoothingTimeConstant = 0.25;
-      src.connect(analyser);
+      analyser.smoothingTimeConstant = 0.22;
+      feed.connect(analyser);
       mh.connectSilentSink(analyser);
 
       st.micHandle = mh;
+      st.micChain = chain;
       st.micSource = src;
       st.micStream = stream;
       st.micCtx = ctx;
       st.micAnalyser = analyser;
       st.micFreqBuf = new Float32Array(analyser.frequencyBinCount);
       st.micTimeBuf = new Float32Array(analyser.fftSize);
+      st.micNoiseTracker = window.MicHelper ? MicHelper.createNoiseTracker() : null;
       st.micPrevEnergy.fill(0);
       st.micHoldFrames.fill(0);
       st.micCooldown.fill(0);
@@ -3664,9 +3696,10 @@ window.Practice = (() => {
         st.octTolerant = true;
         $p('prOctTol').checked = true;
       }
+      const gCur = window.MicHelper ? MicHelper.getPreampGain() : 1;
       const tr = stream.getAudioTracks()[0];
-      const lbl = (tr && tr.label) ? `（${tr.label}）` : '';
-      setFeedback(`🎙 真鋼琴收音已開啟${lbl}：請對住鋼琴彈一粒音測試電平條同靈敏度`, 'info');
+      const lbl = (tr && tr.label) ? `${tr.label} · ` : '';
+      setFeedback(`🎙 真琴收音已開（${lbl}${gCur}x 前置放大＋自動底噪追蹤）：正常音量彈琴即自動認音！`, 'info');
       micLoop();
     } catch (err) {
       console.error(err);
@@ -3680,7 +3713,9 @@ window.Practice = (() => {
   function stopMic() {
     st.micOn = false;
     if (st.micRaf) { cancelAnimationFrame(st.micRaf); st.micRaf = 0; }
+    if (st.micChain) { try { st.micChain.disconnect(); } catch (e) {} st.micChain = null; }
     if (st.micSource) { try { st.micSource.disconnect(); } catch (e) {} st.micSource = null; }
+    st.micNoiseTracker = null;
     if (st.micHandle) {
       try { st.micHandle.release(); } catch (e) {}
       st.micHandle = null;
@@ -3722,16 +3757,23 @@ window.Practice = (() => {
     const rms = Math.sqrt(sumSq / (tb.length / 4));
     st.micRms = rms;
     if (rms > (st.micPeakSeen || 0)) st.micPeakSeen = rms;
-    const lvlPct = Math.min(100, Math.round(Math.pow(rms * 14, 0.65) * 100));
+    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : Math.min(100, Math.round(Math.pow(rms * 14, 0.65) * 100));
     if ($p('prMicLvl')) $p('prMicLvl').style.width = lvlPct + '%';
 
-    if (!st.micSilenceWarned && st.micStartedAt && (performance.now() - st.micStartedAt) > 4200 && (st.micPeakSeen || 0) < 0.0005) {
+    const nt = st.micNoiseTracker ? st.micNoiseTracker.update(rms, st.micFreqBuf) : { noiseRms: 0.001, specDb: -76 };
+
+    if (!st.micSilenceWarned && st.micStartedAt && (performance.now() - st.micStartedAt) > 4500 && (st.micPeakSeen || 0) < 0.0004) {
       st.micSilenceWarned = true;
-      setFeedback('⚠ 咪高峰已開但暫時收唔到聲：請彈響少少或向右拉高靈敏度；如用 iPad 接住 USB／藍牙裝置，請試下拔除再重開「🎙 真琴收音」', 'info');
+      setFeedback('⚠ 咪高峰已開但訊號極微：可將「放大」調去 8x–12x；如用 iPad 接住 USB／藍牙裝置，請試下拔除再重開「🎙 真琴收音」', 'info');
     }
 
-    const dbFloor = -34 - (st.micSens * 0.44);
-    const minRms = 0.002 + (100 - st.micSens) * 0.00018;
+    // v89 自適應底噪門檻：根據實時房間底噪動態調整，唔再要扭爆鋼琴音量先觸發！
+    const sensNorm = Math.max(0, Math.min(1, (st.micSens - 15) / 80)); // 0 (低靈敏) .. 1 (高靈敏)
+    const rmsMult = 3.1 - sensNorm * 1.65;                              // 3.1x .. 1.45x 底噪
+    const minRms = Math.max(nt.noiseRms * rmsMult, 0.00045);
+    const marginDb = 19 - sensNorm * 11;                                // 高於頻譜底噪 19dB .. 8dB
+    const dbFloor = Math.max(-92, Math.min(-38, nt.specDb + marginDb));
+
     if (rms < minRms) {
       st.micHoldFrames.fill(0);
       st.micPrevEnergy.fill(0);
@@ -3754,15 +3796,22 @@ window.Practice = (() => {
     for (let m = 36; m <= 96; m++) {
       const f0 = 440 * Math.pow(2, (m - 69) / 12);
       const e1 = binEnergy(f0);
-      if (e1 <= 0) continue;
       const e2 = binEnergy(f0 * 2);
       const e3 = binEnergy(f0 * 3);
-      const score = e1 * 1.0 + Math.min(e1, e2) * 0.45 + Math.min(e1, e3) * 0.2;
+      let score = 0;
+      if (e1 > 0) {
+        score = e1 * 1.0 + Math.min(e1, e2) * 0.48 + Math.min(e1, e3) * 0.22;
+      } else if (m <= 66 && e2 > 0.9 && e3 > 0.7) {
+        // v89 泛音輔助認音（專治 iPad／Android 細咪低頻衰減）：當低音基頻被細咪衰減時，靠第 2＋3（＋4）泛音共振認出原低音！
+        const e4 = binEnergy(f0 * 4);
+        score = Math.min(e2, e3) * 0.72 + Math.min(e2, e4) * 0.28;
+      }
+      if (score <= 0) continue;
       noteE[m] = score;
       if (score > maxE) maxE = score;
     }
 
-    if (maxE < 1.2) {
+    if (maxE < 1.1) {
       st.micHoldFrames.fill(0);
       return;
     }

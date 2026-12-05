@@ -408,10 +408,13 @@ window.LibSearch = (() => {
       });
       const stream = mh.stream;
       const ctx = mh.ctx;
-      const src = ctx.createMediaStreamSource(stream);
+      const chain = mh.buildPreampChain ? mh.buildPreampChain(ctx) : null;
+      const src = chain ? chain.source : ctx.createMediaStreamSource(stream);
+      const feed = chain ? chain.output : src;
       const node = ctx.createScriptProcessor(2048, 1, 1);
 
       st.humHandle = mh;
+      st.humChain = chain;
       st.humSource = src;
       st.humStream = stream;
       st.humCtx = ctx;
@@ -428,11 +431,11 @@ window.LibSearch = (() => {
         let sq = 0;
         for (let i = 0; i < ch.length; i += 4) sq += ch[i] * ch[i];
         const rms = Math.sqrt(sq / (ch.length / 4));
-        const pct = clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
+        const pct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
         if ($l('lsMicLvl')) $l('lsMicLvl').style.width = pct + '%';
         try { st.humTracker.push(ch); } catch (e) {}
       };
-      src.connect(node);
+      feed.connect(node);
       mh.connectSilentSink(node);
 
       const btn = $l('lsHumBtn');

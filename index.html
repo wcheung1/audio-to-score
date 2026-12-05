@@ -119,7 +119,7 @@
           <button data-exp="abc">ABC 記譜 (.abc)<small>純文字樂譜格式</small></button>
         </div>
       </div>
-      <button class="btn" id="btnGuide" title="Music Editor v88 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
+      <button class="btn" id="btnGuide" title="Music Editor v89 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
     </div>
   </header>
   <div class="sl-tabbar" id="slTabBar" hidden></div>
@@ -233,7 +233,7 @@
     <div class="overlay" id="empty">
       <div class="card" style="max-width:780px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <h2 style="margin:0">👋 歡迎使用 Music Editor v88（全站 8 大開咪引擎 iPad Safari 全面修復・精準分裝置錯誤排查）</h2>
+          <h2 style="margin:0">👋 歡迎使用 Music Editor v89（數碼前置放大 1x–12x・自動底噪追蹤・平板手機輕鬆收數碼鋼琴）</h2>
           <button type="button" class="btn primary" id="btnEmptyOpenHub">🏠 打開「我要做乜？」主控台</button>
         </div>
         <p style="margin:6px 0 4px">唔使記掣喺邊！先揀你而家最想做嘅事，或者直接喺下面拖入音頻／樂譜檔：</p>
@@ -411,7 +411,24 @@
     </div>
     <div class="humset hmmic">
       <label title="電腦有幾個咪（例如手提電腦內置咪、耳筒咪、USB 咪）就喺度揀">🎙 咪 <select id="hmMic"><option value="">預設（系統揀嗰個）</option></select></label>
-      <button class="btn" id="hmMicTest" title="試下個咪收唔收到聲：對住咪唱「啦」，睇住下面 Tuner 音分準星同綠色音量條">🎙 測試咪</button>
+      <label title="v89 切換人聲哼唱或鋼琴／樂器單音（樂器模式取消 150ms 起音裁切、保留真實八度並放寬至高音 C7）">收音模式
+        <select id="hmInputMode">
+          <option value="vocal">🎤 人聲哼唱</option>
+          <option value="piano">🎹 鋼琴／樂器單音</option>
+        </select>
+      </label>
+      <label title="v89 數碼前置放大（附防爆音限幅）：iPad／Android 預設 6x，正常音量收數碼鋼琴太細聲可調去 8x–12x">前置放大
+        <select id="hmMicGain">
+          <option value="1">1x 原聲</option>
+          <option value="2.5">2.5x 電腦</option>
+          <option value="4">4x</option>
+          <option value="6">6x 平板</option>
+          <option value="8">8x 強</option>
+          <option value="10">10x 超強</option>
+          <option value="12">12x 極強</option>
+        </select>
+      </label>
+      <button class="btn" id="hmMicTest" title="試下個咪收唔收到聲：對住咪唱「啦」或逐粒彈單音，睇住下面 Tuner 音分準星同綠色音量條">🎙 測試咪</button>
       <button class="btn" id="hmRefTone" title="先播 1 秒目前調號嘅主音（Do）幫你定準音高，開哼就唔會飄調">🔔 播基準音 (Do)</button>
       <span class="miclvl" title="咪音量"><i id="hmLvl"></i></span><span id="hmMicMsg" class="muted"></span>
       <label title="戴耳筒：唔使開「回音消除」，錄音會清楚好多、唔會斷斷續續。冇戴耳筒又開咗伴奏先會開回音消除。"><input type="checkbox" id="hmPhones"> 戴緊耳筒</label>
@@ -422,7 +439,7 @@
       <ol>
         <li><b>Windows 必關「音訊增強 / AI 降噪」（最常見元兇）</b>：打開 Windows「設定 → 系統 → 音效 → 輸入 → 點入你嘅咪高峰 → <b>音訊增強</b>」改為<b>關閉</b>（否則系統會把哼歌長音當成冷氣雜音切走！）。</li>
         <li><b>確認用安全網址開啟並允許權限</b>：電腦請雙擊 <code>1_Open_Web.bat</code>（localhost）或用 GitHub Pages <code>https://</code> 開啟（直接雙擊 index.html 瀏覽器會封鎖咪高峰）；網址列左邊鎖頭圖示需設「麥克風：允許」，並試喺上方「🎙 咪」切換其他輸入裝置。</li>
-        <li><b>提升 iPad / 電腦音準秘訣</b>：改唱清晰開口音<b>「噠 / 啦」</b>取代閉嘴「嗯」；冇戴耳筒時將節拍器改為<b>「只閃燈」</b>避免喇叭聲回灌干擾音高；錄完覺得估錯調可直接喺下方「調號」手動揀調重算！</li>
+        <li><b>iPad / Android 收數碼鋼琴秘訣（v89 升級）</b>：將「收音模式」揀做<b>「🎹 鋼琴／樂器單音」</b>並善用<b>「前置放大 (6x–12x)」</b>，唔好踩踏板逐粒彈單音；iPad 記得於控制中心將麥克風模式轉做<b>「寬廣頻譜」</b>。人聲哼唱則改唱清晰開口音「噠 / 啦」並將節拍器設為「只閃燈」！</li>
       </ol>
     </div>
     <div class="hm-tuner" id="hmTunerBar" title="似 Tuner T1 嘅即時音準準星：中央綠區代表 ±10 音分以內，測試咪同錄音期間都會實時顯示">

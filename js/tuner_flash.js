@@ -145,17 +145,19 @@ window.TunerFlash = (() => {
 
     const stream = mh.stream;
     const ctx = mh.ctx;
-    const tracker = (typeof Hum !== 'undefined' && Hum.liveTracker) ? Hum.liveTracker(ctx.sampleRate) : null;
+    const tracker = (typeof Hum !== 'undefined' && Hum.liveTracker) ? Hum.liveTracker(ctx.sampleRate, { instrument: true }) : null;
     if (!tracker) { mh.release(); alert('找不到 YIN 音高引擎'); return; }
 
-    const src = ctx.createMediaStreamSource(stream);
+    const chain = mh.buildPreampChain ? mh.buildPreampChain(ctx) : null;
+    const src = chain ? chain.source : ctx.createMediaStreamSource(stream);
+    const feed = chain ? chain.output : src;
     const proc = ctx.createScriptProcessor(2048, 1, 1);
     proc.onaudioprocess = ev => {
       if (!tnr.listening) return;
       const samples = ev.inputBuffer.getChannelData(0);
       const frames = tracker.push(samples);
       for (const fr of frames) {
-        if (fr && isFinite(fr.f0) && fr.f0 > 27 && fr.ap < 0.22 && fr.rms > 0.003) {
+        if (fr && isFinite(fr.f0) && fr.f0 > 27 && fr.ap < 0.26 && fr.rms > 0.0008) {
           const d = freqToTunerData(fr.f0, tnr.a4);
           if (d) {
             tnr.lastData = d;
@@ -164,7 +166,7 @@ window.TunerFlash = (() => {
         }
       }
     };
-    src.connect(proc);
+    feed.connect(proc);
     mh.connectSilentSink(proc);
 
     tnr.handle = mh; tnr.stream = stream; tnr.ctx = ctx; tnr.src = src; tnr.proc = proc; tnr.tracker = tracker;

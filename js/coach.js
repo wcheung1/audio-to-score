@@ -966,12 +966,15 @@ window.Coach = (() => {
       });
       const stream = mh.stream;
       const ctx = mh.ctx;
-      const src = ctx.createMediaStreamSource(stream);
+      const chain = mh.buildPreampChain ? mh.buildPreampChain(ctx) : null;
+      const src = chain ? chain.source : ctx.createMediaStreamSource(stream);
+      const feed = chain ? chain.output : src;
       const an = ctx.createAnalyser();
-      an.fftSize = 4096; an.smoothingTimeConstant = 0.25;
-      src.connect(an);
+      an.fftSize = 4096; an.smoothingTimeConstant = 0.22;
+      feed.connect(an);
       mh.connectSilentSink(an);
-      st.micHandle = mh; st.micSource = src;
+      const nTrack = window.MicHelper ? MicHelper.createNoiseTracker() : null;
+      st.micHandle = mh; st.micChain = chain; st.micSource = src;
       st.micStream = stream; st.micCtx = ctx; st.micAnalyser = an;
       st.micFreqBuf = new Float32Array(an.frequencyBinCount);
       st.micTimeBuf = new Float32Array(an.fftSize);
@@ -987,14 +990,16 @@ window.Coach = (() => {
         let sq = 0;
         for (let i = 0; i < st.micTimeBuf.length; i += 4) sq += st.micTimeBuf[i] * st.micTimeBuf[i];
         const rms = Math.sqrt(sq / (st.micTimeBuf.length / 4));
-        if ($c('coMicLvl')) $c('coMicLvl').style.width = `${clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100)}%`;
-        if (rms < 0.008) { st.micHold.fill(0); return; }
+        const pct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
+        if ($c('coMicLvl')) $c('coMicLvl').style.width = `${pct}%`;
+        const nt = nTrack ? nTrack.update(rms, st.micFreqBuf) : { noiseRms: 0.001, specDb: -74 };
+        if (rms < Math.max(nt.noiseRms * 2.1, 0.0005)) { st.micHold.fill(0); return; }
         // 只於 record 階段送入音符，避免示範播放時自己收自己聲！
         const activeSub = st.tab === 'echo' ? st.echo : st.chain;
         if (activeSub.phase !== 'record') return;
 
         const sr = ctx.sampleRate, binHz = sr / an.fftSize, fb = st.micFreqBuf, maxBin = fb.length - 2;
-        const dbFloor = -58;
+        const dbFloor = Math.max(-90, Math.min(-42, nt.specDb + 12));
         let bestM = -1, bestE = 0;
         for (let m = 40; m <= 92; m++) {
           const idx = Math.round((440 * Math.pow(2, (m - 69) / 12)) / binHz);

@@ -22,8 +22,9 @@ const Hum = (() => {
   function decimate(x, sr){ const d=makeDecimator(sr); return {y:d.push(x), sr:d.sr}; }
 
   /* ---------- YIN（de Cheveigné & Kawahara 2002）---------- */
-  function makeYin(sr){
-    const W=Math.round(WIN_S*sr), tMin=Math.max(2,Math.floor(sr/FMAX)), tMax=Math.ceil(sr/FMIN), need=W+tMax+2;
+  function makeYin(sr, fMaxOpt){
+    const fMax=fMaxOpt||FMAX;
+    const W=Math.round(WIN_S*sr), tMin=Math.max(2,Math.floor(sr/fMax)), tMax=Math.ceil(sr/FMIN), need=W+tMax+2;
     const d=new Float32Array(tMax+2);
     function frame(x, off){
       let e=0; for(let j=0;j<W;j++){ const v=x[off+j]; e+=v*v; } const rms=Math.sqrt(e/W);
@@ -41,38 +42,53 @@ const Hum = (() => {
     return {W, need, frame, hop:Math.round(HOP_S*sr), sr};
   }
   /* 整段分析：回傳每 10ms 一格嘅 {t, midi(冇聲 = NaN), ap, rms} */
-  function track(samples, sr, onProgress){
-    const {y, sr:sr2}=decimate(samples, sr); const Y=makeYin(sr2); const out=[];
+  function track(samples, sr, onProgress, opts={}){
+    const isInst=!!opts.instrument;
+    const fMax=isInst?2200:FMAX;
+    const {y, sr:sr2}=decimate(samples, sr); const Y=makeYin(sr2, fMax); const out=[];
     const n=Math.max(0,Math.floor((y.length-Y.need)/Y.hop)+1);
     for(let i=0;i<n;i++){ const off=i*Y.hop; const r=Y.frame(y,off);
       out.push({t:(off+Y.W/2)/sr2, f0:r.f0, ap:r.ap, rms:r.rms});
       if(onProgress && i%500===0) onProgress(i/n); }
-    return finishTrack(out);
+    return finishTrack(out, opts);
   }
-  /* 即時（錄音／測試咪時）：一路餵樣本，一路出格 */
-  function liveTracker(sr){
+  /* 即時（錄音／測試咪時）：v89 加入自動底噪追蹤 ＋ 支援鋼琴／樂器單音寬頻模式 */
+  function liveTracker(sr, opts={}){
+    const isInst=!!opts.instrument;
+    const fMax=isInst?2200:FMAX;
+    const apMax=isInst?0.36:0.30;
     const D=makeDecimator(sr); let Y=null, y=new Float32Array(0), base=0, next=0; const frames=[];
-    return { frames,
-      push(x){ const z=D.push(x); if(!Y) Y=makeYin(D.sr);
+    let noiseRms=0.0006, seen=0;
+    return { frames, get noiseRms(){ return noiseRms; },
+      push(x){ const z=D.push(x); if(!Y) Y=makeYin(D.sr, fMax);
         const ny=new Float32Array(y.length+z.length); ny.set(y); ny.set(z,y.length); y=ny;
         const added=[];
         while(next-base+Y.need<=y.length){ const r=Y.frame(y,next-base); const f={t:(next+Y.W/2)/D.sr, f0:r.f0, ap:r.ap, rms:r.rms};
-          f.midi = (r.ap<0.3 && r.rms>0.0015 && r.f0>FMIN && r.f0<FMAX) ? toMidi(r.f0) : NaN; frames.push(f); added.push(f); next+=Y.hop; }
+          seen++;
+          if(seen<=25){ noiseRms = seen===1 ? Math.min(0.015, r.rms) : (noiseRms*0.82 + Math.min(0.015, r.rms)*0.18); }
+          else if(r.rms < noiseRms){ noiseRms = noiseRms*0.88 + r.rms*0.12; }
+          else if(r.rms < noiseRms*1.45 && r.ap > 0.35){ noiseRms = noiseRms*0.992 + r.rms*0.008; }
+          const rmsThr = Math.max(noiseRms*(isInst?1.95:2.25), 0.00045);
+          f.midi = (r.ap<apMax && r.rms>rmsThr && r.f0>FMIN && r.f0<fMax) ? toMidi(r.f0) : NaN;
+          frames.push(f); added.push(f); next+=Y.hop; }
         const drop=next-base-1; if(drop>8192){ y=y.slice(drop); base+=drop; }
         return added; } };
   }
-  // 判斷有冇聲：週期性（ap 細）＋ 夠大聲（同背景噪音比）
-  function finishTrack(fr){
+  // 判斷有冇聲：週期性（ap 細）＋ 夠大聲（v89 自動底噪門檻，正常音量數碼鋼琴亦清晰收錄）
+  function finishTrack(fr, opts={}){
+    const isInst=!!opts.instrument;
+    const fMax=isInst?2200:FMAX;
+    const apMax=isInst?0.44:0.40;
     const rs=fr.map(f=>f.rms).sort((a,b)=>a-b); const noise=rs[Math.floor(rs.length*0.1)]||0, loud=rs[Math.floor(rs.length*0.95)]||0;
-    const thr=Math.max(noise*3, loud*0.055, 0.0018);
-    for(const f of fr) f.midi=(f.ap<0.4 && f.rms>thr && f.f0>FMIN && f.f0<FMAX)?toMidi(f.f0):NaN;
+    const thr=Math.max(noise*(isInst?2.1:2.6), loud*(isInst?0.038:0.052), 0.00045);
+    for(const f of fr) f.midi=(f.ap<apMax && f.rms>thr && f.f0>FMIN && f.f0<fMax)?toMidi(f.f0):NaN;
     // 八度錯誤修正 1：單格跳八度
     for(let i=2;i<fr.length-2;i++){ const m=fr[i].midi; if(isNaN(m)) continue; const nb=[fr[i-2],fr[i-1],fr[i+1],fr[i+2]].map(f=>f.midi).filter(v=>!isNaN(v)); if(nb.length<3) continue;
       const md=median(nb); if(Math.abs(m-md-12)<1.4) fr[i].midi=m-12; else if(Math.abs(m-md+12)<1.4) fr[i].midi=m+12; }
-    // 八度錯誤修正 2（v71）：短連續段（≤ 0.40 秒）因閉嘴輕哼泛音整段跳高／低八度 → 貼回相鄰段音域
+    // 八度錯誤修正 2（v71）：短連續段（≤ 0.40 秒）因閉嘴輕哼泛音整段跳高／低八度 → 貼回相鄰段音域（鋼琴樂器模式保留真實跨八度跳躍）
     const allValid=fr.map(f=>f.midi).filter(v=>!isNaN(v));
     const globalMed=allValid.length>=15 ? median(allValid) : NaN;
-    if(!isNaN(globalMed)){
+    if(!isInst && !isNaN(globalMed)){
       let i=0;
       while(i<fr.length){
         if(isNaN(fr[i].midi)){ i++; continue; }
@@ -122,12 +138,16 @@ const Hum = (() => {
     return best;
   }
 
-  // v71 穩態核心取音：自動略過頭 80–150ms 起音抖動／滑音同尾段洩氣，專注用校準後最平穩嗰段核心頻率定音
-  function settledPitch(fr, a, b){
+  // v71/v89 穩態核心取音：人聲自動略過頭 80–150ms 起音滑音；鋼琴／樂器模式只略過頭 20–30ms 琴槌起音，保留清晰短音！
+  function settledPitch(fr, a, b, isInst){
     const L=b-a;
-    if(L<=5) return { p: median(fr.slice(a,b).map(f=>f.ms)), stableRatio: 0.7 };
-    const skipHead = L>=28 ? Math.min(15, Math.floor(L*0.28)) : L>=16 ? Math.min(10, Math.floor(L*0.25)) : Math.floor(L*0.18);
-    const skipTail = L>=20 ? Math.min(6, Math.floor(L*0.12)) : Math.floor(L*0.08);
+    if(L<=5) return { p: median(fr.slice(a,b).map(f=>f.ms)), stableRatio: 0.75 };
+    const skipHead = isInst
+      ? Math.min(3, Math.floor(L*0.12))
+      : (L>=28 ? Math.min(15, Math.floor(L*0.28)) : L>=16 ? Math.min(10, Math.floor(L*0.25)) : Math.floor(L*0.18));
+    const skipTail = isInst
+      ? Math.min(3, Math.floor(L*0.10))
+      : (L>=20 ? Math.min(6, Math.floor(L*0.12)) : Math.floor(L*0.08));
     const cA = Math.min(b-3, a+skipHead);
     const cB = Math.max(cA+3, b-skipTail);
     const tight = stableRun(fr, cA, cB, 0.50);
@@ -147,7 +167,8 @@ const Hum = (() => {
   // 2. 起音滑音吸收上限放寬至 0.30 秒（覆蓋人聲頭 1/4 秒自然拉正），短音合併門檻放寬照顧快歌八分音符；
   // 3. 加入單音級八度合理性修正，攔截單粒音誤跳高／低八度。
   function segment(tr, opts={}){
-    const fr=tr.frames, hop=tr.hop, MINF=opts.minFrames||7; const notes=[];
+    const isInst=!!opts.instrument;
+    const fr=tr.frames, hop=tr.hop, MINF=opts.minFrames||(isInst?4:7); const notes=[];
     // 填補短嘅無聲位（子音、雜音），前後音高接近先填
     const v=fr.map(f=>!isNaN(f.ms));
     for(let i=0;i<fr.length;i++){ if(v[i]) continue; let j=i; while(j<fr.length && !v[j]) j++;
@@ -170,15 +191,16 @@ const Hum = (() => {
             let st=k-dev+1; while(st<=k-4){ const seg=fr.slice(st,k+1).map(f=>f.ms); if(Math.max(...seg)-Math.min(...seg)<0.95) break; st++; }
             if(st<=k-4){ cuts.push(st); refStart=st; dev=0; } } }
         else dev=0;
-        // 同音重複：音量谷
+        // 同音重複：音量谷（鋼琴／樂器同音連彈再起音幅度略淺，放寬谷值偵測）
         const back=Math.max(i,k-12); let pk=0; for(let q=back;q<k;q++) pk=Math.max(pk,env[q]);
-        if(k-refStart>=MINF && k+6<j && env[k]<0.55*pk){ let up=0; for(let q=k+1;q<=Math.min(j-1,k+12);q++) up=Math.max(up,env[q]);
-          if(env[k]<0.5*Math.min(pk,up) && env[k]<=Math.min(env[k-1],env[k+1])){ cuts.push(k); re.add(k); refStart=k; dev=0; } }
+        const dipRatio=isInst?0.72:0.55, dipMin=isInst?0.66:0.50;
+        if(k-refStart>=MINF && k+(isInst?4:6)<j && env[k]<dipRatio*pk){ let up=0; for(let q=k+1;q<=Math.min(j-1,k+12);q++) up=Math.max(up,env[q]);
+          if(env[k]<dipMin*Math.min(pk,up) && env[k]<=Math.min(env[k-1],env[k+1])){ cuts.push(k); re.add(k); refStart=k; dev=0; } }
       }
       cuts.push(j);
       for(let c=0;c<cuts.length-1;c++){ const a=cuts[c], b=cuts[c+1]; if(b-a<1) continue;
         const L=b-a;
-        const sp=settledPitch(fr, a, b);
+        const sp=settledPitch(fr, a, b, isInst);
         let lv=0; for(let q=a;q<b;q++) lv=Math.max(lv,env[q]);
         notes.push({p:sp.p, start:fr[a].t-hop/2, end:fr[b-1].t+hop/2, frames:L, level:lv, reattack:re.has(a), stable:sp.stableRatio}); }
       i=j;
@@ -242,8 +264,8 @@ const Hum = (() => {
       pitches=ps.map((p)=>{ let best=null; for(let q=Math.floor(p)-1;q<=Math.ceil(p)+1;q++) if(sc.has(((q%12)+12)%12) && (best==null || Math.abs(q-p)<Math.abs(best-p))) best=q;
         return best!=null && Math.abs(best-p)<=0.68 ? best : Math.round(p); });
     }
-    // 八度：自動放喺 E4–D5 附近（男聲通常低一個八度）
-    let oct=0; if(opts.octave==='auto' || opts.octave==null){ const md=median(pitches); oct=12*Math.round((68-md)/12); } else oct=12*opts.octave;
+    // 八度：人聲自動放喺 E4–D5 附近；鋼琴／樂器單音模式保留真實彈奏八度唔亂搬！
+    let oct=0; if(opts.octave==='auto' || opts.octave==null){ if(!opts.instrument){ const md=median(pitches); oct=12*Math.round((68-md)/12); } } else oct=12*opts.octave;
     const lv=raw.map(n=>n.level), lmax=Math.max(...lv)||1;
     let notes=raw.map((n,i)=>({pitch:pitches[i]+oct, start:n.start, end:n.end, velocity:Math.round(60+35*Math.min(1,n.level/lmax)), hand:'r'}));
     if(opts.bpm && opts.t0!=null){ notes=toGrid(notes, opts.bpm, opts.t0, opts.grid||0.5, opts.beats||4); }
