@@ -1370,54 +1370,31 @@ window.PianoGame = (() => {
     if (st.micCtx.state === 'suspended') { try { st.micCtx.resume().catch(() => {}); } catch (e) {} }
     const an = st.micAnalyser;
     const sr = st.micCtx.sampleRate;
-    const binHz = sr / an.fftSize;
     an.getFloatTimeDomainData(st.micTimeBuf);
     an.getFloatFrequencyData(st.micFreqBuf);
 
-    let sumSq = 0;
-    const tb = st.micTimeBuf;
-    for (let i = 0; i < tb.length; i += 4) sumSq += tb[i] * tb[i];
-    const rms = Math.sqrt(sumSq / (tb.length / 4));
-    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
+    const res = window.MicHelper && MicHelper.analyzePianoFrame
+      ? MicHelper.analyzePianoFrame(st.micFreqBuf, st.micTimeBuf, sr, an.fftSize, { noiseTracker: st.micNoiseTracker, sens: st.micSens })
+      : null;
+    if (!res) return;
+    const rms = res.rms;
+    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : 0;
     if ($g('gmMicLvl')) $g('gmMicLvl').style.width = lvlPct + '%';
 
-    const nt = st.micNoiseTracker ? st.micNoiseTracker.update(rms, st.micFreqBuf) : { noiseRms: 0.001, specDb: -76 };
-    const sensNorm = clamp((st.micSens - 15) / 80, 0, 1);
-    const minRms = Math.max(nt.noiseRms * (3.1 - sensNorm * 1.65), 0.00045);
-    const dbFloor = clamp(nt.specDb + (19 - sensNorm * 11), -92, -38);
-    if (rms < minRms) {
+    if (!res.isPiano) {
       st.micHold.fill(0);
-      st.micPrevE.fill(0);
+      if (res.rejected === 'silent') st.micPrevE.fill(0);
       return;
     }
 
-    const fb = st.micFreqBuf;
-    const maxBin = fb.length - 2;
-    const binE = f => {
-      const idx = Math.round(f / binHz);
-      if (idx < 2 || idx >= maxBin) return 0;
-      const db = Math.max(fb[idx - 1], fb[idx], fb[idx + 1]);
-      return db < dbFloor ? 0 : Math.pow(10, (db - dbFloor) / 20);
-    };
-
-    const noteE = new Float32Array(128);
-    let maxE = 0;
-    for (let m = 36; m <= 96; m++) {
-      const f0 = 440 * Math.pow(2, (m - 69) / 12);
-      const e1 = binE(f0);
-      if (e1 <= 0) continue;
-      const sc = e1 + Math.min(e1, binE(f0 * 2)) * 0.45 + Math.min(e1, binE(f0 * 3)) * 0.2;
-      noteE[m] = sc;
-      if (sc > maxE) maxE = sc;
-    }
-    if (maxE < 1.2) { st.micHold.fill(0); return; }
-
+    const noteE = res.noteScore;
+    const maxE = res.maxScore || 1;
     const cands = [];
     for (let m = 36; m <= 96; m++) {
       const e = noteE[m];
-      if (e < maxE * 0.30 || e < 1.35) continue;
-      if (e < noteE[m - 1] * 1.05 || e < noteE[m + 1] * 1.05) continue;
-      if (m >= 48 && noteE[m - 12] > e * 0.72) continue;
+      if (e < maxE * 0.32 || e < 1.35) continue;
+      if (e < noteE[m - 1] * 1.08 || e < noteE[m + 1] * 1.08) continue;
+      if (m >= 48 && res.noteRawE[m - 12] > e * 0.68) continue;
       cands.push({ m, e });
     }
     cands.sort((a, b) => b.e - a.e);
@@ -1427,9 +1404,9 @@ window.PianoGame = (() => {
     for (let m = 36; m <= 96; m++) {
       if (activeSet.has(m)) {
         st.micHold[m] = Math.min(8, st.micHold[m] + 1);
-        const rise = noteE[m] > st.micPrevE[m] * 1.25 || st.micHold[m] === 2;
+        const rise = noteE[m] > st.micPrevE[m] * 1.30 || st.micHold[m] === 2;
         if (st.micHold[m] >= 2 && rise && now > st.micCool[m]) {
-          st.micCool[m] = now + 220;
+          st.micCool[m] = now + 240;
           onNoteInput(m, clamp(rms * 10, 0.35, 1), true, 'mic');
         }
       } else {

@@ -41,7 +41,13 @@ window.Practice = (() => {
     micOn: false,
     micSens: (window.MicHelper && MicHelper.isMobile()) ? 68 : 55,
     micChain: null,
-    micNoiseTracker: null,          // 15..95（越高越靈敏）
+    micNoiseTracker: null,
+    micTargetHold: new Uint8Array(128),
+    micTargetPrevE: new Float32Array(128),
+    micLastWrongAt: 0,
+    micChordOnsetAt: 0,
+    micChordStepId: -1,
+    mcal: { open: false, running: false, mode: 'scale', phase: 'idle', raf: 0, handle: null, chain: null, analyser: null, freqBuf: null, timeBuf: null, startedAt: 0, quietRmsList: [], quietNoteBuckets: [], noiseRms: 0.001, noiseNoteDb: [], noteIdx: 0, noteHold: 0, noteSamples: [], captured: [], waitQuietUntil: 0 },          // 15..95（越高越靈敏）
 
     // 樂譜目標結構
     steps: [],            // Wait mode steps: [{q, bar, targets:[{id,pitch,hand,q,e}], accomp:[{pitch,q,e,vel}]}]
@@ -236,7 +242,8 @@ window.Practice = (() => {
           <span class="pr-badge" id="prKbBase">A=C4</span>
         </div>
         <div class="pr-grp">
-          <button type="button" class="pr-btn" id="prMicBtn" title="開咪聽真鋼琴／數碼鋼琴彈奏（v89 內置數碼前置放大＋自動底噪追蹤，iPad／Android 正常音量都收得清！）">🎙 真琴收音：關</button>
+          <button type="button" class="pr-btn" id="prMicBtn" title="開咪聽真鋼琴／數碼鋼琴彈奏（v90 內置鋼琴指紋校準＋三重防雜音閘＋7–8 音和弦驗證！）">🎙 真琴收音：關</button>
+          <button type="button" class="pr-btn" id="prMicCalBtn" title="15 秒校準房間底噪同你部數碼鋼琴嘅專屬音色指紋（校準後撞枱、咳聲、講嘢都會自動過濾唔再變紅！）">🎹 校準琴聲</button>
           <label title="v89 數碼前置放大（附防爆音限幅）：iPad／手機預設 6x，太細聲可揀 8x–12x，太大聲揀 1x–4x">放大
             <select id="prMicGain">
               <option value="1">1x 原聲</option>
@@ -577,6 +584,11 @@ window.Practice = (() => {
     $p('prKbOctUp').onclick = () => { KeyMap.shift(12); updateKbBaseUI(); };
 
     $p('prMicBtn').onclick = () => st.micOn ? stopMic() : startMic();
+    if ($p('prMicCalBtn')) {
+      $p('prMicCalBtn').onclick = () => openMicCalibrator();
+      syncPianoCalUI();
+      if (window.MicHelper && MicHelper.onPianoProfileChange) MicHelper.onPianoProfileChange(syncPianoCalUI);
+    }
     if ($p('prMicSens')) $p('prMicSens').value = String(st.micSens);
     $p('prMicSens').oninput = e => { st.micSens = +e.target.value; };
     if ($p('prMicGain') && window.MicHelper) {
@@ -3471,7 +3483,24 @@ window.Practice = (() => {
   function initMIDI() {
     const badge = $p('prMidiStat');
     if (!navigator.requestMIDIAccess) {
-      if (badge) { badge.textContent = '🎹 MIDI：此瀏覽器唔支援（可用鍵盤 / 螢幕琴鍵 / 咪）'; badge.className = 'pr-badge'; }
+      if (badge) {
+        const isIOS = !!(window.MicHelper && MicHelper.isIOS());
+        badge.textContent = isIOS ? '🎹 iPad 直連 MIDI 教學 ⓘ' : '🎹 MIDI：此瀏覽器唔支援（請用 Chrome / Edge）';
+        badge.className = 'pr-badge';
+        badge.style.cursor = 'pointer';
+        badge.title = '點一下查看 iPad / Android 免電腦直連數碼鋼琴 MIDI 步驟';
+        badge.onclick = () => {
+          alert(
+            '🎹 免電腦直連數碼鋼琴 MIDI 教學：\n\n' +
+            '【iPad / iPhone】\n' +
+            'Apple Safari（包括 iOS 版 Chrome/Edge）封鎖咗 Web MIDI。只要喺 App Store 下載免費 App「Web MIDI Browser」，喺裡面打開本網頁，再用 USB-C 轉接線直插數碼鋼琴 USB-B（或喺 App 內連藍牙 MIDI），即可 100% 精準辨認 10 隻手指、零雜音！\n\n' +
+            '【Android 手機／平板】\n' +
+            '直接用 Android 版 Google Chrome 開本網頁：\n' +
+            '• 有線：用 USB-C OTG 轉接線直插數碼鋼琴 USB-B（如有彈出 USB 通知，揀「MIDI」）。\n' +
+            '• 無線藍牙：先裝免費 App「MIDI BLE Connect」連上數碼鋼琴藍牙 MIDI，再返 Chrome 開本網頁即自動認到！'
+          );
+        };
+      }
       return;
     }
     if (st.midiAcc) { refreshMidiInputs(); return; }
@@ -3508,6 +3537,10 @@ window.Practice = (() => {
 
   function handleMidiMessage(ev) {
     if (!st.active) return;
+    if (st.mcal && st.mcal.open) {
+      if (isDown && !e.repeat && e.code === 'Escape') { e.preventDefault(); closeMicCalibrator(); return true; }
+      return true;
+    }
     if (st.cal && st.cal.open) {
       const cd = ev.data;
       if (cd && cd.length >= 3 && (cd[0] & 0xf0) === 0x90 && cd[2] > 0) {
@@ -3645,10 +3678,414 @@ window.Practice = (() => {
     if (st.active) onKey(e, false);
   });
 
-  /* ==================== 10. 真鋼琴咪高峰多音收音（v88 跨平台 iPad Safari 兼容＋靜音終點＋無聲監察） ==================== */
+  /* ==================== 10. v90 鋼琴音色＋底噪校準精靈 ＋ 三重防雜音閘 ＋ 7–8 音和弦驗證 ==================== */
+  const MCAL_SCALE_NOTES = [
+    { m: 60, lbl: 'C4 (Do)' }, { m: 62, lbl: 'D4 (Re)' }, { m: 64, lbl: 'E4 (Mi)' },
+    { m: 65, lbl: 'F4 (Fa)' }, { m: 67, lbl: 'G4 (Sol)' }, { m: 69, lbl: 'A4 (La)' },
+    { m: 71, lbl: 'B4 (Ti)' }, { m: 72, lbl: 'C5 (高Do)' }
+  ];
+  const MCAL_WIDE_NOTES = [
+    { m: 36, lbl: 'C2 (超低)' }, { m: 43, lbl: 'G2 (低音)' }, { m: 48, lbl: 'C3 (低Do)' },
+    { m: 55, lbl: 'G3' }, { m: 60, lbl: 'C4 (中央Do)' }, { m: 64, lbl: 'E4' },
+    { m: 67, lbl: 'G4' }, { m: 72, lbl: 'C5' }, { m: 84, lbl: 'C6 (高音)' }
+  ];
+
+  function syncPianoCalUI() {
+    const btn = $p('prMicCalBtn');
+    if (!btn || !window.MicHelper) return;
+    const prof = MicHelper.getPianoProfile();
+    btn.classList.toggle('calibrated', !!prof);
+    btn.textContent = prof ? '🎹 琴聲已校準 ✓' : '🎹 校準琴聲';
+  }
+
+  function ensureMicCalModal() {
+    if ($p('prMicCalModal')) return $p('prMicCalModal');
+    const modal = document.createElement('div');
+    modal.id = 'prMicCalModal';
+    modal.className = 'pr-mcal-modal';
+    modal.hidden = true;
+    modal.innerHTML = `
+      <div class="pr-mcal-card" role="dialog" aria-modal="true">
+        <div class="pr-mcal-head">
+          <h3>🎹 鋼琴音色與房間底噪校準（防雜音誤判）</h3>
+          <button type="button" class="pr-btn" id="prMcalClose">✕ 關閉</button>
+        </div>
+        <p class="pr-mcal-desc">
+          校準只需 <b>15 秒</b>：① 先靜默 2.5 秒掃描房間每個頻率嘅冷氣／環境底噪；② 再按平時正常音量喺數碼鋼琴逐粒彈音階，讓系統記低你部琴專屬嘅「尖針泛音指紋」——之後撞枱、咳聲、講嘢都會被自動隔走，唔再當錯音！
+        </p>
+        <div class="pr-mcal-modes">
+          <button type="button" id="prMcalModeScale" class="on">⚡ 快速校準（推薦）<br><small style="font-weight:400;opacity:.85">Do Re Mi Fa Sol La Ti Do（C4–C5，8 粒音）</small></button>
+          <button type="button" id="prMcalModeWide">🎹 全音域校準（C2–C6）<br><small style="font-weight:400;opacity:.85">跨八度 9 粒音，精準量度平板低音／高音特性</small></button>
+        </div>
+        <div class="pr-mcal-stage">
+          <div class="pr-mcal-big" id="prMcalBig">準備好按「▶ 開始校準」</div>
+          <div class="pr-mcal-sub" id="prMcalSub">開始後先保持安靜 2.5 秒，跟住跟畫面逐粒彈你部數碼鋼琴</div>
+          <div class="pr-mcal-meter-row">
+            <span>咪高峰音量</span>
+            <span class="pr-mcal-bar"><i id="prMcalLvl"></i></span>
+            <span id="prMcalRmsTxt">—</span>
+          </div>
+          <div class="pr-mcal-meter-row">
+            <span>琴聲尖銳度</span>
+            <span class="pr-mcal-bar sharp"><i id="prMcalSharp"></i></span>
+            <span id="prMcalSharpTxt">—</span>
+          </div>
+        </div>
+        <div class="pr-mcal-chips" id="prMcalChips"></div>
+        <div class="pr-mcal-summary" id="prMcalSummary" hidden></div>
+        <div class="pr-mcal-actions">
+          <button type="button" class="pr-btn" id="prMcalSkipNote" hidden title="如果部琴唔方便彈呢粒音，可跳過並繼續下一粒">⏭ 跳過呢粒</button>
+          <button type="button" class="pr-btn" id="prMcalClear" title="清除目前儲存嘅鋼琴校準指紋">↺ 重設校準</button>
+          <button type="button" class="pr-btn primary" id="prMcalStartBtn">▶ 開始 15 秒校準</button>
+          <button type="button" class="pr-btn primary" id="prMcalDoneBtn" hidden>✓ 完成並開始收音練琴</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.onclick = e => { if (e.target === modal) closeMicCalibrator(); };
+    $p('prMcalClose').onclick = () => closeMicCalibrator();
+    $p('prMcalModeScale').onclick = () => setMicCalMode('scale');
+    $p('prMcalModeWide').onclick = () => setMicCalMode('wide');
+    $p('prMcalStartBtn').onclick = () => st.mcal.running ? stopMicCalRun(true) : startMicCalRun();
+    $p('prMcalSkipNote').onclick = () => advanceMicCalNote(true);
+    $p('prMcalClear').onclick = () => {
+      if (window.MicHelper) MicHelper.clearPianoProfile();
+      syncPianoCalUI();
+      if ($p('prMcalSummary')) $p('prMcalSummary').hidden = true;
+      if ($p('prMcalSub')) $p('prMcalSub').textContent = '已清除舊校準指紋，可隨時重新按「▶ 開始 15 秒校準」';
+    };
+    $p('prMcalDoneBtn').onclick = () => {
+      closeMicCalibrator();
+      if (!st.micOn) startMic();
+    };
+    return modal;
+  }
+
+  function setMicCalMode(mode) {
+    if (st.mcal.running) return;
+    st.mcal.mode = mode === 'wide' ? 'wide' : 'scale';
+    if ($p('prMcalModeScale')) $p('prMcalModeScale').classList.toggle('on', st.mcal.mode === 'scale');
+    if ($p('prMcalModeWide')) $p('prMcalModeWide').classList.toggle('on', st.mcal.mode === 'wide');
+    renderMicCalChips();
+  }
+
+  function getMicCalList() {
+    return st.mcal.mode === 'wide' ? MCAL_WIDE_NOTES : MCAL_SCALE_NOTES;
+  }
+
+  function renderMicCalChips() {
+    const host = $p('prMcalChips');
+    if (!host) return;
+    const list = getMicCalList();
+    host.innerHTML = list.map((it, idx) => {
+      const done = st.mcal.captured && st.mcal.captured[idx];
+      const cur = st.mcal.running && st.mcal.phase === 'notes' && st.mcal.noteIdx === idx;
+      const cls = cur ? 'cur' : (done ? 'ok' : '');
+      return `<span class="pr-mcal-chip ${cls}">${done ? '✓ ' : ''}${it.lbl}</span>`;
+    }).join('');
+  }
+
+  function openMicCalibrator() {
+    if (!window.MicHelper || !MicHelper.isSupported()) {
+      alert(window.MicHelper ? MicHelper.unsupportedReason('鋼琴校準') : '此瀏覽器唔支援咪高峰');
+      return;
+    }
+    stopRun(true);
+    stopMic();
+    ensureMicCalModal();
+    st.mcal.open = true;
+    st.mcal.running = false;
+    st.mcal.phase = 'idle';
+    st.mcal.captured = [];
+    renderMicCalChips();
+    const prof = MicHelper.getPianoProfile();
+    if ($p('prMcalSummary')) {
+      if (prof) {
+        $p('prMcalSummary').hidden = false;
+        $p('prMcalSummary').innerHTML = `✅ <b>已載入你部數碼鋼琴校準指紋</b>（${prof.mode === 'wide' ? 'C2–C6 全音域' : 'Do–Do 快速'} · 採樣 ${prof.notesCount} 音 · 建議放大 ${prof.recommendedGain}x · 針尖門檻 ${prof.minPromDb.toFixed(1)} dB）<br>隨時可按「▶ 開始 15 秒校準」喺新房間重新校準，或者直接開始收音練琴！`;
+      } else {
+        $p('prMcalSummary').hidden = true;
+      }
+    }
+    if ($p('prMcalBig')) $p('prMcalBig').textContent = prof ? '🎹 已有鋼琴校準指紋' : '準備好按「▶ 開始 15 秒校準」';
+    if ($p('prMcalSub')) $p('prMcalSub').textContent = '開始後先保持安靜 2.5 秒掃描房間底噪，跟住正常音量逐粒彈鋼琴';
+    if ($p('prMcalStartBtn')) $p('prMcalStartBtn').textContent = prof ? '▶ 重新校準（15 秒）' : '▶ 開始 15 秒校準';
+    if ($p('prMcalSkipNote')) $p('prMcalSkipNote').hidden = true;
+    if ($p('prMcalDoneBtn')) $p('prMcalDoneBtn').hidden = !prof;
+    $p('prMicCalModal').hidden = false;
+  }
+
+  function closeMicCalibrator() {
+    if (!st.mcal.open) return;
+    stopMicCalRun(true);
+    st.mcal.open = false;
+    if ($p('prMicCalModal')) $p('prMicCalModal').hidden = true;
+  }
+
+  async function startMicCalRun() {
+    stopMicCalRun(true);
+    try {
+      const mh = await window.MicHelper.acquire({
+        owner: 'practice_cal',
+        feature: '鋼琴校準收音',
+        echoCancellation: false,
+        needContext: true,
+        stopPrev: () => stopMicCalRun(true)
+      });
+      const ctx = mh.ctx;
+      const chain = mh.buildPreampChain ? mh.buildPreampChain(ctx) : null;
+      const feed = chain ? chain.output : ctx.createMediaStreamSource(mh.stream);
+      const an = ctx.createAnalyser();
+      an.fftSize = 8192;
+      an.smoothingTimeConstant = 0.20;
+      feed.connect(an);
+      mh.connectSilentSink(an);
+
+      const list = getMicCalList();
+      st.mcal.running = true;
+      st.mcal.phase = 'quiet';
+      st.mcal.handle = mh;
+      st.mcal.chain = chain;
+      st.mcal.analyser = an;
+      st.mcal.freqBuf = new Float32Array(an.frequencyBinCount);
+      st.mcal.timeBuf = new Float32Array(an.fftSize);
+      st.mcal.startedAt = performance.now();
+      st.mcal.quietRmsList = [];
+      st.mcal.quietNoteBuckets = Array.from({ length: 128 }, () => []);
+      st.mcal.noiseRms = 0.001;
+      st.mcal.noiseNoteDb = new Array(128).fill(-85);
+      st.mcal.noteIdx = 0;
+      st.mcal.noteHold = 0;
+      st.mcal.noteSamples = [];
+      st.mcal.captured = new Array(list.length).fill(null);
+      st.mcal.waitQuietUntil = 0;
+
+      if ($p('prMcalStartBtn')) $p('prMcalStartBtn').textContent = '■ 停止校準';
+      if ($p('prMcalDoneBtn')) $p('prMcalDoneBtn').hidden = true;
+      if ($p('prMcalSummary')) $p('prMcalSummary').hidden = true;
+      if ($p('prMcalBig')) $p('prMcalBig').textContent = '🤫 請保持安靜（2.5 秒）…';
+      if ($p('prMcalSub')) $p('prMcalSub').textContent = '正掃描房間冷氣、風扇與咪高峰逐頻底噪，請先唔好彈琴';
+      renderMicCalChips();
+      micCalLoop();
+    } catch (err) {
+      stopMicCalRun(true);
+      const msg = window.MicHelper ? MicHelper.formatError(err, '鋼琴校準收音') : ('開唔到咪高峰：' + (err.message || err));
+      if ($p('prMcalSub')) $p('prMcalSub').textContent = '❌ ' + msg.replace(/\n+/g, ' ');
+      alert(msg);
+    }
+  }
+
+  function stopMicCalRun(aborted) {
+    if (st.mcal.raf) { cancelAnimationFrame(st.mcal.raf); st.mcal.raf = 0; }
+    if (st.mcal.chain) { try { st.mcal.chain.disconnect(); } catch (e) {} st.mcal.chain = null; }
+    if (st.mcal.handle) { try { st.mcal.handle.release(); } catch (e) {} st.mcal.handle = null; }
+    st.mcal.analyser = null;
+    st.mcal.running = false;
+    if ($p('prMcalLvl')) $p('prMcalLvl').style.width = '0%';
+    if ($p('prMcalSharp')) $p('prMcalSharp').style.width = '0%';
+    if ($p('prMcalSkipNote')) $p('prMcalSkipNote').hidden = true;
+    if ($p('prMcalStartBtn')) $p('prMcalStartBtn').textContent = '▶ 重新校準（15 秒）';
+    if (aborted && st.mcal.open && st.mcal.phase !== 'done') {
+      st.mcal.phase = 'idle';
+      if ($p('prMcalBig')) $p('prMcalBig').textContent = '已停止校準';
+    }
+  }
+
+  function advanceMicCalNote(skipped) {
+    if (!st.mcal.running || st.mcal.phase !== 'notes') return;
+    const list = getMicCalList();
+    if (!skipped && st.mcal.noteSamples.length) {
+      const sArr = st.mcal.noteSamples;
+      const avgRms = sArr.reduce((a, x) => a + x.rms, 0) / sArr.length;
+      const avgProm = sArr.reduce((a, x) => a + x.prom, 0) / sArr.length;
+      const avgH2 = sArr.reduce((a, x) => a + x.h2DiffDb, 0) / sArr.length;
+      const avgH3 = sArr.reduce((a, x) => a + x.h3DiffDb, 0) / sArr.length;
+      st.mcal.captured[st.mcal.noteIdx] = {
+        midi: list[st.mcal.noteIdx].m,
+        rms: avgRms,
+        prom: avgProm,
+        h2DiffDb: avgH2,
+        h3DiffDb: avgH3
+      };
+    }
+    st.mcal.noteIdx++;
+    st.mcal.noteHold = 0;
+    st.mcal.noteSamples = [];
+    st.mcal.waitQuietUntil = performance.now() + 260;
+
+    if (st.mcal.noteIdx >= list.length) {
+      finishMicCalRun();
+      return;
+    }
+    const nxt = list[st.mcal.noteIdx];
+    renderMicCalChips();
+    if ($p('prMcalBig')) $p('prMcalBig').textContent = `🎹 請彈：${nxt.lbl}`;
+    if ($p('prMcalSub')) $p('prMcalSub').textContent = `正常音量彈穩 ${nxt.lbl}（約半秒），系統自動認到就會跳下一粒！`;
+  }
+
+  function finishMicCalRun() {
+    const valid = (st.mcal.captured || []).filter(Boolean);
+    const noiseRms = st.mcal.noiseRms || 0.001;
+    const noiseNoteDb = st.mcal.noiseNoteDb ? st.mcal.noiseNoteDb.slice() : new Array(128).fill(-85);
+    const mode = st.mcal.mode;
+    stopMicCalRun(false);
+    st.mcal.phase = 'done';
+    renderMicCalChips();
+
+    if (valid.length < 3) {
+      if ($p('prMcalBig')) $p('prMcalBig').textContent = '⚠ 採樣音數唔夠（最少 3 粒）';
+      if ($p('prMcalSub')) $p('prMcalSub').textContent = '請調高旁邊「放大」至 8x–10x 再按「▶ 重新校準」試多次';
+      return;
+    }
+
+    const rmsList = valid.map(x => x.rms).sort((a, b) => a - b);
+    const promList = valid.map(x => x.prom).sort((a, b) => a - b);
+    const medPianoRms = rmsList[rmsList.length >> 1];
+    const p25Prom = promList[Math.floor(promList.length * 0.25)] || 12;
+    const minPromDb = Math.max(7.8, Math.min(13.5, Math.round((p25Prom * 0.56) * 10) / 10));
+
+    // 計算分區泛音比（用於 7–8 音和弦高八度／五度碰撞辨識）
+    const calcReg = arr => arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : -8;
+    const h2Low = calcReg(valid.filter(x => x.midi <= 54).map(x => x.h2DiffDb));
+    const h2Mid = calcReg(valid.filter(x => x.midi > 54 && x.midi <= 72).map(x => x.h2DiffDb));
+    const h2Hi = calcReg(valid.filter(x => x.midi > 72).map(x => x.h2DiffDb));
+    const h3Mid = calcReg(valid.map(x => x.h3DiffDb));
+
+    // 按實測音量微調建議前置放大（目標：正常彈奏 RMS 落喺 ~0.045–0.14 之間最穩）
+    const curGain = window.MicHelper ? MicHelper.getPreampGain() : 6;
+    let recGain = curGain;
+    if (medPianoRms < 0.018 && curGain < 12) recGain = Math.min(12, Math.round(curGain * 1.5 * 2) / 2);
+    else if (medPianoRms > 0.26 && curGain > 1) recGain = Math.max(1, Math.round(curGain * 0.7 * 2) / 2);
+    const allowedGains = [1, 2.5, 4, 6, 8, 10, 12];
+    recGain = allowedGains.reduce((best, g) => Math.abs(g - recGain) < Math.abs(best - recGain) ? g : best, curGain);
+
+    const snrDb = Math.round(20 * Math.log10(Math.max(1.2, medPianoRms / Math.max(0.0002, noiseRms))));
+    const profile = {
+      v: 90,
+      mode,
+      notesCount: valid.length,
+      noiseRms,
+      noiseNoteDb,
+      pianoRms: medPianoRms,
+      minPromDb,
+      h2RatioDb: { low: h2Low, mid: h2Mid, hi: h2Hi },
+      h3RatioDb: h3Mid,
+      recommendedGain: recGain,
+      snrDb,
+      calibratedAt: Date.now()
+    };
+    if (window.MicHelper) {
+      MicHelper.savePianoProfile(profile);
+      if (recGain !== curGain) MicHelper.setPreampGain(recGain);
+    }
+    syncPianoCalUI();
+
+    if ($p('prMcalBig')) $p('prMcalBig').textContent = '✅ 鋼琴音色與底噪校準完成！';
+    if ($p('prMcalSub')) $p('prMcalSub').textContent = '系統已記低你部數碼鋼琴指紋，撞枱、咳聲同環境雜音都會自動過濾！';
+    if ($p('prMcalSummary')) {
+      $p('prMcalSummary').hidden = false;
+      $p('prMcalSummary').innerHTML = `
+        <b>🎹 校準報告：</b>成功記錄 ${valid.length} 粒琴鍵指紋（琴聲信噪比 <b>+${snrDb} dB</b> · 針尖門檻 <b>${minPromDb.toFixed(1)} dB</b> · 前置放大 <b>${recGain}x</b>）<br>
+        🛡️ 已開啟三重防雜音閘（逐頻扣底噪＋針尖形狀＋泛音檢定）及 <b>7–8 音雙手和弦譜面驗證</b>！
+      `;
+    }
+    if ($p('prMcalDoneBtn')) $p('prMcalDoneBtn').hidden = false;
+    if (window.VoiceCoach) {
+      VoiceCoach.speak('鋼琴音色同底噪校準完成！而家撞枱同咳聲都會自動過濾，可以安心開咪練琴喇！', { level: 'cue', important: true });
+    }
+  }
+
+  function micCalLoop() {
+    if (!st.mcal.running || !st.mcal.analyser || !st.mcal.handle) return;
+    st.mcal.raf = requestAnimationFrame(micCalLoop);
+
+    const an = st.mcal.analyser;
+    const ctx = st.mcal.handle.ctx;
+    if (ctx && ctx.state === 'suspended') { try { ctx.resume().catch(() => {}); } catch (e) {} }
+    const sr = ctx.sampleRate;
+    const binHz = sr / an.fftSize;
+    an.getFloatTimeDomainData(st.mcal.timeBuf);
+    an.getFloatFrequencyData(st.mcal.freqBuf);
+
+    let sq = 0;
+    const tb = st.mcal.timeBuf;
+    for (let i = 0; i < tb.length; i += 4) sq += tb[i] * tb[i];
+    const rms = Math.sqrt(sq / (tb.length / 4));
+    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : Math.min(100, Math.round(rms * 400));
+    if ($p('prMcalLvl')) $p('prMcalLvl').style.width = lvlPct + '%';
+    if ($p('prMcalRmsTxt')) $p('prMcalRmsTxt').textContent = `${lvlPct}%`;
+
+    const now = performance.now();
+    if (st.mcal.phase === 'quiet') {
+      const elapsed = now - st.mcal.startedAt;
+      const rem = Math.max(0, (2500 - elapsed) / 1000);
+      st.mcal.quietRmsList.push(rms);
+      const fb = st.mcal.freqBuf;
+      const maxBin = fb.length - 2;
+      for (let m = 36; m <= 96; m++) {
+        const f0 = 440 * Math.pow(2, (m - 69) / 12);
+        const idx = Math.round(f0 / binHz);
+        if (idx >= 2 && idx < maxBin) {
+          const db = Math.max(fb[idx - 1], fb[idx], fb[idx + 1]);
+          if (isFinite(db)) st.mcal.quietNoteBuckets[m].push(db);
+        }
+      }
+      if ($p('prMcalBig')) $p('prMcalBig').textContent = `🤫 保持安靜掃描底噪… ${rem.toFixed(1)}s`;
+      if ($p('prMcalSharp')) $p('prMcalSharp').style.width = `${Math.min(100, Math.round((elapsed / 2500) * 100))}%`;
+      if ($p('prMcalSharpTxt')) $p('prMcalSharpTxt').textContent = `${Math.min(100, Math.round((elapsed / 2500) * 100))}%`;
+
+      if (elapsed >= 2500) {
+        const qr = st.mcal.quietRmsList.slice().sort((a, b) => a - b);
+        st.mcal.noiseRms = qr.length ? (qr[Math.floor(qr.length * 0.85)] || 0.001) : 0.001;
+        for (let m = 36; m <= 96; m++) {
+          const b = st.mcal.quietNoteBuckets[m].sort((a, c) => a - c);
+          st.mcal.noiseNoteDb[m] = b.length ? b[Math.floor(b.length * 0.85)] : -85;
+        }
+        st.mcal.phase = 'notes';
+        st.mcal.noteIdx = 0;
+        st.mcal.noteHold = 0;
+        st.mcal.noteSamples = [];
+        const first = getMicCalList()[0];
+        renderMicCalChips();
+        if ($p('prMcalBig')) $p('prMcalBig').textContent = `🎹 請彈：${first.lbl}`;
+        if ($p('prMcalSub')) $p('prMcalSub').textContent = `底噪掃描完成！而家請用正常音量彈實 ${first.lbl}（約半秒）`;
+        if ($p('prMcalSkipNote')) $p('prMcalSkipNote').hidden = false;
+      }
+      return;
+    }
+
+    if (st.mcal.phase === 'notes') {
+      if (now < st.mcal.waitQuietUntil) return;
+      const list = getMicCalList();
+      const target = list[st.mcal.noteIdx];
+      if (!target) return;
+      const sample = MicHelper.sampleCalibrationNote(st.mcal.freqBuf, st.mcal.timeBuf, sr, an.fftSize, target.m, st.mcal.noiseNoteDb, st.mcal.noiseRms);
+      const contrast = sample.shape ? Math.max(0, Math.min(35, sample.shape.peakContrast)) : 0;
+      if ($p('prMcalSharp')) $p('prMcalSharp').style.width = `${Math.round((contrast / 30) * 100)}%`;
+      if ($p('prMcalSharpTxt')) $p('prMcalSharpTxt').textContent = `${Math.round(contrast)} dB`;
+
+      if (sample.status === 'noise') {
+        st.mcal.noteHold = 0;
+        if ($p('prMcalSub')) $p('prMcalSub').textContent = `🛡️ 偵測到非琴聲雜音（已自動過濾），請彈數碼鋼琴 ${target.lbl}`;
+        return;
+      }
+      if (sample.status === 'hit') {
+        st.mcal.noteHold++;
+        st.mcal.noteSamples.push(sample);
+        if ($p('prMcalSub')) $p('prMcalSub').textContent = `✨ 認到 ${target.lbl} 琴聲（尖銳度 +${Math.round(sample.prom)} dB）… 鎖定中`;
+        if (st.mcal.noteHold >= 5) {
+          advanceMicCalNote(false);
+        }
+      } else if (sample.status === 'quiet') {
+        if (st.mcal.noteHold > 0) st.mcal.noteHold = Math.max(0, st.mcal.noteHold - 1);
+      }
+    }
+  }
+
   async function startMic() {
     const btn = $p('prMicBtn');
     try {
+      if (st.mcal && st.mcal.open) closeMicCalibrator();
       if (window.MicHelper && !MicHelper.isSupported()) {
         const msg = MicHelper.unsupportedReason('陪練真琴收音');
         setFeedback('❌ ' + msg, 'err');
@@ -3670,7 +4107,7 @@ window.Practice = (() => {
       const feed = chain ? chain.output : src;
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 8192;
-      analyser.smoothingTimeConstant = 0.22;
+      analyser.smoothingTimeConstant = 0.20;
       feed.connect(analyser);
       mh.connectSilentSink(analyser);
 
@@ -3686,6 +4123,11 @@ window.Practice = (() => {
       st.micPrevEnergy.fill(0);
       st.micHoldFrames.fill(0);
       st.micCooldown.fill(0);
+      st.micTargetHold.fill(0);
+      st.micTargetPrevE.fill(0);
+      st.micLastWrongAt = 0;
+      st.micChordOnsetAt = 0;
+      st.micChordStepId = -1;
       st.micStartedAt = performance.now();
       st.micPeakSeen = 0;
       st.micSilenceWarned = false;
@@ -3697,9 +4139,9 @@ window.Practice = (() => {
         $p('prOctTol').checked = true;
       }
       const gCur = window.MicHelper ? MicHelper.getPreampGain() : 1;
-      const tr = stream.getAudioTracks()[0];
-      const lbl = (tr && tr.label) ? `${tr.label} · ` : '';
-      setFeedback(`🎙 真琴收音已開（${lbl}${gCur}x 前置放大＋自動底噪追蹤）：正常音量彈琴即自動認音！`, 'info');
+      const hasCal = !!(window.MicHelper && MicHelper.getPianoProfile());
+      const calHint = hasCal ? '已套用琴聲指紋＋防雜音閘' : '防雜音閘運作中（建議先撳「🎹 校準琴聲」15 秒更準！）';
+      setFeedback(`🎙 真琴收音已開（${gCur}x 放大 · ${calHint}）`, 'info');
       micLoop();
     } catch (err) {
       console.error(err);
@@ -3734,7 +4176,42 @@ window.Practice = (() => {
     st.micAnalyser = null;
     if ($p('prMicBtn')) { $p('prMicBtn').textContent = '🎙 真琴收音：關'; $p('prMicBtn').classList.remove('on'); }
     if ($p('prMicLvl')) $p('prMicLvl').style.width = '0%';
-    if ($p('prMicNotes')) $p('prMicNotes').textContent = '—';
+    if ($p('prMicNotes')) { $p('prMicNotes').textContent = '—'; $p('prMicNotes').classList.remove('noise-blocked'); }
+  }
+
+  // 取得目前樂譜預期要彈嘅目標音（支援單音以至 7–8 音雙手大合手和弦！）
+  function getActiveExpectedMicTargets() {
+    if (!st.active || !S.arr) return { stepKey: -1, pitches: [], upcomingPitches: new Set() };
+    const upcoming = new Set();
+    if (st.mode === 'wait' && st.steps.length) {
+      const idx = Math.max(0, Math.min(st.steps.length - 1, st.stepIdx || 0));
+      const cur = st.steps[idx];
+      const pitches = cur ? cur.targets.map(t => t.pitch) : [];
+      if (cur && cur.gracePitches) cur.gracePitches.forEach(gp => upcoming.add(gp));
+      for (let k = idx; k <= Math.min(st.steps.length - 1, idx + 2); k++) {
+        for (const t of st.steps[k].targets) upcoming.add(t.pitch);
+      }
+      return { stepKey: idx, pitches, upcomingPitches: upcoming };
+    }
+    if (st.mode === 'tempo' && st.running && !st.countingIn && st.tempoNotes.length) {
+      const spq = 60 / Math.max(20, (S.arr.bpm || 90) * (st.speed || 1));
+      const qNow = toScoreQ(curQ()) - latencyOffsetQ();
+      const winQ = Math.min(0.32 / spq, 0.85);
+      const near = [];
+      for (const tn of st.tempoNotes) {
+        if (tn.status !== 'pending') continue;
+        const dq = effQ(tn.q) - qNow;
+        if (Math.abs(dq) <= winQ) {
+          near.push(tn.pitch);
+          upcoming.add(tn.pitch);
+        } else if (dq > 0 && dq <= winQ * 2.4) {
+          upcoming.add(tn.pitch);
+        }
+      }
+      const uniqueNear = [...new Set(near)];
+      return { stepKey: Math.floor(qNow * 4), pitches: uniqueNear, upcomingPitches: upcoming };
+    }
+    return { stepKey: -1, pitches: [], upcomingPitches: upcoming };
   }
 
   function micLoop() {
@@ -3747,107 +4224,206 @@ window.Practice = (() => {
 
     const an = st.micAnalyser;
     const sr = st.micCtx.sampleRate;
-    const binHz = sr / an.fftSize;
     an.getFloatTimeDomainData(st.micTimeBuf);
     an.getFloatFrequencyData(st.micFreqBuf);
 
-    let sumSq = 0;
-    const tb = st.micTimeBuf;
-    for (let i = 0; i < tb.length; i += 4) sumSq += tb[i] * tb[i];
-    const rms = Math.sqrt(sumSq / (tb.length / 4));
+    const exp = getActiveExpectedMicTargets();
+    const isBigChord = exp.pitches.length >= 4;
+
+    const res = window.MicHelper && MicHelper.analyzePianoFrame
+      ? MicHelper.analyzePianoFrame(st.micFreqBuf, st.micTimeBuf, sr, an.fftSize, {
+          noiseTracker: st.micNoiseTracker,
+          sens: st.micSens,
+          bigChord: isBigChord
+        })
+      : null;
+    if (!res) return;
+
+    const rms = res.rms;
     st.micRms = rms;
     if (rms > (st.micPeakSeen || 0)) st.micPeakSeen = rms;
-    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : Math.min(100, Math.round(Math.pow(rms * 14, 0.65) * 100));
+    const lvlPct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : Math.min(100, Math.round(rms * 400));
     if ($p('prMicLvl')) $p('prMicLvl').style.width = lvlPct + '%';
-
-    const nt = st.micNoiseTracker ? st.micNoiseTracker.update(rms, st.micFreqBuf) : { noiseRms: 0.001, specDb: -76 };
 
     if (!st.micSilenceWarned && st.micStartedAt && (performance.now() - st.micStartedAt) > 4500 && (st.micPeakSeen || 0) < 0.0004) {
       st.micSilenceWarned = true;
-      setFeedback('⚠ 咪高峰已開但訊號極微：可將「放大」調去 8x–12x；如用 iPad 接住 USB／藍牙裝置，請試下拔除再重開「🎙 真琴收音」', 'info');
+      setFeedback('⚠ 咪高峰已開但訊號極微：可將「放大」調去 8x–12x 或撳「🎹 校準琴聲」；如用 iPad 接住 USB／藍牙請先拔除', 'info');
     }
 
-    // v89 自適應底噪門檻：根據實時房間底噪動態調整，唔再要扭爆鋼琴音量先觸發！
-    const sensNorm = Math.max(0, Math.min(1, (st.micSens - 15) / 80)); // 0 (低靈敏) .. 1 (高靈敏)
-    const rmsMult = 3.1 - sensNorm * 1.65;                              // 3.1x .. 1.45x 底噪
-    const minRms = Math.max(nt.noiseRms * rmsMult, 0.00045);
-    const marginDb = 19 - sensNorm * 11;                                // 高於頻譜底噪 19dB .. 8dB
-    const dbFloor = Math.max(-92, Math.min(-38, nt.specDb + marginDb));
-
-    if (rms < minRms) {
+    const notesEl = $p('prMicNotes');
+    if (res.rejected === 'silent') {
       st.micHoldFrames.fill(0);
       st.micPrevEnergy.fill(0);
-      if ($p('prMicNotes')) $p('prMicNotes').textContent = '（靜音）';
+      st.micTargetHold.fill(0);
+      st.micTargetPrevE.fill(0);
+      if (notesEl) { notesEl.textContent = '（靜音）'; notesEl.classList.remove('noise-blocked'); }
       return;
     }
 
-    const fb = st.micFreqBuf;
-    const maxBin = fb.length - 2;
-    const binEnergy = f => {
-      const idx = Math.round(f / binHz);
-      if (idx < 2 || idx >= maxBin) return 0;
-      const db = Math.max(fb[idx - 1], fb[idx], fb[idx + 1]);
-      if (db < dbFloor) return 0;
-      return Math.pow(10, (db - dbFloor) / 20);
-    };
-
-    const noteE = new Float32Array(128);
-    let maxE = 0;
-    for (let m = 36; m <= 96; m++) {
-      const f0 = 440 * Math.pow(2, (m - 69) / 12);
-      const e1 = binEnergy(f0);
-      const e2 = binEnergy(f0 * 2);
-      const e3 = binEnergy(f0 * 3);
-      let score = 0;
-      if (e1 > 0) {
-        score = e1 * 1.0 + Math.min(e1, e2) * 0.48 + Math.min(e1, e3) * 0.22;
-      } else if (m <= 66 && e2 > 0.9 && e3 > 0.7) {
-        // v89 泛音輔助認音（專治 iPad／Android 細咪低頻衰減）：當低音基頻被細咪衰減時，靠第 2＋3（＋4）泛音共振認出原低音！
-        const e4 = binEnergy(f0 * 4);
-        score = Math.min(e2, e3) * 0.72 + Math.min(e2, e4) * 0.28;
-      }
-      if (score <= 0) continue;
-      noteE[m] = score;
-      if (score > maxE) maxE = score;
-    }
-
-    if (maxE < 1.1) {
+    // 撞枱、咳聲、拍手、吹氣、講嘢雜音 → 直接攔截！絕唔送去 onInput()，絕唔染紅份譜！
+    if (!res.isPiano) {
       st.micHoldFrames.fill(0);
+      st.micTargetHold.fill(0);
+      if (notesEl) {
+        const lbl = res.rejected === 'thump' ? '🛡️ 隔走撞擊聲' : (res.rejected === 'breath' ? '🛡️ 隔走氣聲/咳' : '🛡️ 雜音已過濾');
+        notesEl.textContent = lbl;
+        notesEl.classList.add('noise-blocked');
+      }
       return;
     }
+    if (notesEl) notesEl.classList.remove('noise-blocked');
 
+    const now = performance.now();
+    const noteScore = res.noteScore;
+    const noteRawE = res.noteRawE;
+    const noteProm = res.noteProm;
+    const maxRawE = res.maxRawE || 1;
+    const maxScore = res.maxScore || 1;
+    const vel = Math.min(1, Math.max(0.25, rms * 10));
+    const shown = [];
+
+    // ===== 通道 A：譜面引導多音和弦驗證（解除 4 音上限！支援 2–10 音雙手大合手和弦！） =====
+    let chordMatchedAny = false;
+    let chordEnergyRatio = 0;
+    const expSet = new Set(exp.pitches);
+    const expPcSet = new Set(exp.pitches.map(p => ((p % 12) + 12) % 12));
+
+    if (exp.pitches.length > 0 && st.active) {
+      if (exp.stepKey !== st.micChordStepId) {
+        st.micChordStepId = exp.stepKey;
+        st.micChordOnsetAt = 0;
+        st.micTargetHold.fill(0);
+      }
+
+      // 計算「屬於目標和弦音類」嘅總能量比例，防止亂拍雜音騙過大合手驗證
+      let onChordSum = 0, offChordSum = 0;
+      for (let m = 36; m <= 96; m++) {
+        const e = noteRawE[m];
+        if (e <= 0) continue;
+        const pc = ((m % 12) + 12) % 12;
+        // 目標音本身或其純五度（第 3 泛音）皆屬和弦合法共振
+        let belongs = expPcSet.has(pc);
+        if (!belongs) {
+          for (const tp of exp.pitches) {
+            if (m === tp + 12 || m === tp + 19 || m === tp + 24 || m === tp + 28) { belongs = true; break; }
+          }
+        }
+        if (belongs) onChordSum += e;
+        else offChordSum += e;
+      }
+      chordEnergyRatio = (onChordSum + offChordSum) > 0 ? (onChordSum / (onChordSum + offChordSum)) : 0;
+
+      const minRel = exp.pitches.length >= 4 ? 0.08 : (exp.pitches.length >= 2 ? 0.14 : 0.24);
+      const minPromTarget = Math.max(5.8, (res.promThr || 9.2) * (exp.pitches.length >= 4 ? 0.65 : 0.78));
+      const verifiedInStep = new Set();
+
+      for (const tp of exp.pitches) {
+        // 如開啟八度寬容，同步檢查目標音上下八度能量
+        let bestE = noteRawE[tp] || 0;
+        let bestProm = noteProm[tp] || 0;
+        if (st.octTolerant) {
+          for (const sh of [-12, 12]) {
+            const m2 = tp + sh;
+            if (m2 >= 36 && m2 <= 96 && noteRawE[m2] > bestE) {
+              bestE = noteRawE[m2];
+              bestProm = Math.max(bestProm, noteProm[m2]);
+            }
+          }
+        }
+
+        const hitNow = bestE >= Math.max(0.75, maxRawE * minRel) && bestProm >= minPromTarget;
+        if (hitNow) {
+          st.micTargetHold[tp] = Math.min(10, st.micTargetHold[tp] + 1);
+          shown.push(noteName(tp));
+          const isNewOnset = bestE > st.micTargetPrevE[tp] * 1.18 || st.micTargetHold[tp] === 2;
+          if (st.micTargetHold[tp] >= 2) verifiedInStep.add(tp);
+          if (st.micTargetHold[tp] >= 2 && isNewOnset && now > st.micCooldown[tp]) {
+            st.micCooldown[tp] = now + 230;
+            if (!st.micChordOnsetAt) st.micChordOnsetAt = now;
+            chordMatchedAny = true;
+            onInput(tp, vel, true, 'mic');
+          }
+        } else {
+          st.micTargetHold[tp] = 0;
+        }
+        st.micTargetPrevE[tp] = st.micTargetPrevE[tp] * 0.55 + bestE * 0.45;
+      }
+
+      // 大合手和弦（4–10 粒同時落鍵）泛音遮蔽救援：
+      // 當 ≥65% 嘅目標音已直接驗證命中（例如 7 音中已直接認到 5 音、8 音中認到 6 音），
+      // 且整體頻譜和弦吻合度 ≥55%、冇明顯強錯音干擾 → 自動補確認被低音泛音遮蔽嘅 1–2 粒內聲部！
+      if (st.mode === 'wait' && st.running && exp.pitches.length >= 4 && chordEnergyRatio >= 0.55) {
+        const curStepObj = st.steps[st.stepIdx];
+        if (curStepObj && curStepObj.targets.length >= 4) {
+          const hitCnt = curStepObj.targets.filter(t => st.hitInStep.has(t.pitch) || verifiedInStep.has(t.pitch)).length;
+          const needDirect = Math.ceil(curStepObj.targets.length * 0.65);
+          // 確認唔存在強勁嘅和弦外錯音峰值
+          let maxOffScore = 0;
+          for (let m = 36; m <= 96; m++) {
+            const pc = ((m % 12) + 12) % 12;
+            if (!expPcSet.has(pc) && noteScore[m] > maxOffScore) maxOffScore = noteScore[m];
+          }
+          if (hitCnt >= needDirect && maxOffScore < maxRawE * 0.52 && (now - (st.micChordOnsetAt || now)) <= 520) {
+            for (const t of curStepObj.targets) {
+              if (!st.hitInStep.has(t.pitch) && now > st.micCooldown[t.pitch]) {
+                st.micCooldown[t.pitch] = now + 260;
+                chordMatchedAny = true;
+                onInput(t.pitch, vel, true, 'mic');
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // ===== 通道 B：非目標音／錯音（極嚴格雙重守衛，杜絕雜音或殘響將成份譜變紅！） =====
     const cands = [];
+    const nonTargetPromReq = (res.promThr || 9.2) + 3.2;
     for (let m = 36; m <= 96; m++) {
-      const e = noteE[m];
-      if (e < maxE * 0.28 || e < 1.3) continue;
-      if (e < noteE[m - 1] * 1.05 || e < noteE[m + 1] * 1.05) continue;
-      if (m >= 48 && noteE[m - 12] > e * 0.72) continue;
-      if (m >= 55 && noteE[m - 19] > e * 0.85) continue;
+      if (expSet.has(m)) continue;
+      const e = noteScore[m];
+      if (e < maxScore * 0.42 || e < 1.8) continue;
+      if (noteProm[m] < nonTargetPromReq) continue;
+      if (e < noteScore[m - 1] * 1.12 || e < noteScore[m + 1] * 1.12) continue;
+      if (m >= 48 && noteRawE[m - 12] > e * 0.62) continue;
+      if (m >= 55 && noteRawE[m - 19] > e * 0.72) continue;
+      // 如果係目前預期和弦音嘅泛音（高八度／十二度／雙八度），絕唔當錯音！
+      let isExpHarmonic = false;
+      for (const tp of exp.pitches) {
+        if (m === tp + 12 || m === tp + 19 || m === tp + 24 || m === tp + 28) { isExpHarmonic = true; break; }
+      }
+      if (isExpHarmonic) continue;
       cands.push({ m, e });
     }
     cands.sort((a, b) => b.e - a.e);
-    const top = cands.slice(0, 4);
+    // 自由模式最多顯示 4 音；陪練運行中每幀最多容許 1 粒極確定嘅非目標音，防滿江紅！
+    const topNonTarget = cands.slice(0, st.running ? 1 : 4);
+    const activeNonSet = new Set(topNonTarget.map(x => x.m));
 
-    const now = performance.now();
-    const activeSet = new Set(top.map(x => x.m));
-    const shown = [];
     for (let m = 36; m <= 96; m++) {
-      if (activeSet.has(m)) {
-        st.micHoldFrames[m] = Math.min(10, st.micHoldFrames[m] + 1);
+      if (expSet.has(m)) continue;
+      if (activeNonSet.has(m)) {
+        st.micHoldFrames[m] = Math.min(12, st.micHoldFrames[m] + 1);
         shown.push(noteName(m));
-        const rise = noteE[m] > st.micPrevEnergy[m] * 1.25 || st.micHoldFrames[m] === 2;
-        if (st.micHoldFrames[m] >= 2 && rise && now > st.micCooldown[m]) {
-          st.micCooldown[m] = now + 240;
-          onInput(m, Math.min(1, rms * 10), true, 'mic');
+        const isUpcoming = exp.upcomingPitches.has(m);
+        const needHold = isUpcoming ? 2 : 3; // 錯音必須連續穩定 3 幀 (~50ms) 先算真彈錯！
+        const riseRatio = isUpcoming ? 1.25 : 1.45;
+        const rise = noteScore[m] > st.micPrevEnergy[m] * riseRatio || st.micHoldFrames[m] === needHold;
+        const wrongThrottleOk = isUpcoming || (!chordMatchedAny && (now - (st.micLastWrongAt || 0)) >= 450);
+        if (st.micHoldFrames[m] >= needHold && rise && now > st.micCooldown[m] && wrongThrottleOk) {
+          st.micCooldown[m] = now + (isUpcoming ? 240 : 420);
+          if (!isUpcoming) st.micLastWrongAt = now;
+          onInput(m, vel, true, 'mic');
         }
       } else {
         st.micHoldFrames[m] = 0;
       }
-      st.micPrevEnergy[m] = st.micPrevEnergy[m] * 0.6 + noteE[m] * 0.4;
+      st.micPrevEnergy[m] = st.micPrevEnergy[m] * 0.65 + noteScore[m] * 0.35;
     }
 
-    if ($p('prMicNotes')) {
-      $p('prMicNotes').textContent = shown.length ? shown.slice(0, 3).join(' ') : '—';
+    if (notesEl) {
+      const uniq = [...new Set(shown)];
+      notesEl.textContent = uniq.length ? uniq.slice(0, 5).join(' ') : '—';
     }
   }
 
@@ -3904,6 +4480,7 @@ window.Practice = (() => {
   function close() {
     st.lastOverrun = null;
     st.startGuard = null;
+    if (st.mcal && st.mcal.open) closeMicCalibrator();
     if (st.cal && st.cal.open) closeCalibrator();
     if (st.demoPreview) stopTempoDemo({ silent: true });
     stopRun(true);
@@ -3992,6 +4569,8 @@ window.Practice = (() => {
     stopRun,
     openCalibrator,
     closeCalibrator,
+    openMicCalibrator,
+    closeMicCalibrator,
     startTempoDemo,
     stopTempoDemo,
     toggleTempoDemo,

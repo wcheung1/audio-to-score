@@ -987,36 +987,28 @@ window.Coach = (() => {
         if (st.micCtx && st.micCtx.state === 'suspended') { try { st.micCtx.resume().catch(() => {}); } catch (e) {} }
         an.getFloatTimeDomainData(st.micTimeBuf);
         an.getFloatFrequencyData(st.micFreqBuf);
-        let sq = 0;
-        for (let i = 0; i < st.micTimeBuf.length; i += 4) sq += st.micTimeBuf[i] * st.micTimeBuf[i];
-        const rms = Math.sqrt(sq / (st.micTimeBuf.length / 4));
-        const pct = window.MicHelper ? MicHelper.levelPctFromRms(rms) : clamp(Math.round(Math.pow(rms * 14, 0.65) * 100), 0, 100);
+        const res = window.MicHelper && MicHelper.analyzePianoFrame
+          ? MicHelper.analyzePianoFrame(st.micFreqBuf, st.micTimeBuf, ctx.sampleRate, an.fftSize, { noiseTracker: nTrack, sens: 62, minMidi: 40, maxMidi: 92 })
+          : null;
+        if (!res) return;
+        const pct = window.MicHelper ? MicHelper.levelPctFromRms(res.rms) : 0;
         if ($c('coMicLvl')) $c('coMicLvl').style.width = `${pct}%`;
-        const nt = nTrack ? nTrack.update(rms, st.micFreqBuf) : { noiseRms: 0.001, specDb: -74 };
-        if (rms < Math.max(nt.noiseRms * 2.1, 0.0005)) { st.micHold.fill(0); return; }
+        if (!res.isPiano) { st.micHold.fill(0); return; }
         // 只於 record 階段送入音符，避免示範播放時自己收自己聲！
         const activeSub = st.tab === 'echo' ? st.echo : st.chain;
         if (activeSub.phase !== 'record') return;
 
-        const sr = ctx.sampleRate, binHz = sr / an.fftSize, fb = st.micFreqBuf, maxBin = fb.length - 2;
-        const dbFloor = Math.max(-90, Math.min(-42, nt.specDb + 12));
         let bestM = -1, bestE = 0;
         for (let m = 40; m <= 92; m++) {
-          const idx = Math.round((440 * Math.pow(2, (m - 69) / 12)) / binHz);
-          if (idx < 2 || idx >= maxBin) continue;
-          const db = Math.max(fb[idx - 1], fb[idx], fb[idx + 1]);
-          if (db > dbFloor) {
-            const e = Math.pow(10, (db - dbFloor) / 20);
-            if (e > bestE) { bestE = e; bestM = m; }
-          }
+          if (res.noteScore[m] > bestE) { bestE = res.noteScore[m]; bestM = m; }
         }
         const now = performance.now();
-        if (bestM >= 0 && bestE > 1.5 && now > st.micCool[bestM]) {
+        if (bestM >= 0 && bestE > 1.4 && now > st.micCool[bestM]) {
           st.micHold[bestM]++;
           if (st.micHold[bestM] >= 2) {
-            st.micCool[bestM] = now + 240;
+            st.micCool[bestM] = now + 260;
             st.micHold[bestM] = 0;
-            receiveNoteInput(bestM, clamp(rms * 9, 0.25, 0.95), 'mic');
+            receiveNoteInput(bestM, clamp(res.rms * 9, 0.25, 0.95), 'mic');
           }
         }
       };

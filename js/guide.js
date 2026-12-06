@@ -63,7 +63,7 @@ window.UserGuide = (() => {
         '🧭 聚光燈互動導覽：首次進入 8 大核心工作區會自動亮燈 3 步教你邊粒掣做乜用（可勾選「以後唔再自動彈」）；每頁右上角常駐「🧭 呢頁點用？」隨時一撳重播。',
         '🚪 友善無死胡同引導：未載入樂譜就撳陪練、填詞或樂理分析時，唔再只係彈警告框，而係直接提供「用示範曲即刻試玩」「匯入樂譜」「開原版 PDF」「去歌單揀歌」四大捷徑，載入後自動幫你直入目標功能！'
       ],
-      tip: '壓縮包內亦已同步換上全新重寫嘅《Music Editor v89 保姆級教學.docx》，按 5 大情境實戰劇本編排，隨時查閱！',
+      tip: '壓縮包內亦已同步換上全新重寫嘅《Music Editor v90 保姆級教學.docx》，按 5 大情境實戰劇本編排，隨時查閱！',
       keywords: '主控台 我要做乜 情境 導航 搵功能 搜尋 Ctrl+K 口語 聚光燈 教學 導覽 新手 說明書 docx 保姆級 v67',
       action: { label: '🏠 開啟「我要做乜？」主控台', fn: () => { if (window.HubTour) HubTour.openHomeHub(); } }
     },
@@ -679,7 +679,7 @@ window.UserGuide = (() => {
         <div class="gd-head">
           <div class="gd-head-top">
             <div>
-              <h2>❓ Music Editor v89 功能說明與操作速查</h2>
+              <h2>❓ Music Editor v90 功能說明與操作速查</h2>
               <div class="gd-head-sub">搵唔到某個功能點玩？打關鍵字搜尋或撳分類，每張卡都附有步驟同「一鍵直達」按鈕。</div>
             </div>
             <button type="button" class="gd-btn" id="gdClose">✕ 關閉（Esc）</button>

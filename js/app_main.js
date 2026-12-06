@@ -162,7 +162,7 @@ window.setPureMode=setPureMode;
 window.syncPureFloatDot=syncPureFloatDot;
 function hasOpenOverlay(){
   if(typeof PlayMode!=='undefined' && PlayMode.open) return true;
-  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .pr-cal-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
+  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .pr-cal-modal:not([hidden]), .pr-mcal-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
 }
 window.hasOpenOverlay=hasOpenOverlay;
 
@@ -1374,7 +1374,263 @@ window.MicHelper = (() => {
     return handle;
   }
 
-  return { isIOS, isMobile, isSupported, unsupportedReason, formatError, acquire, getPreampGain, setPreampGain, onPreampChange, createNoiseTracker, levelPctFromRms };
+
+  /* ==================== v90 鋼琴音色＋逐頻底噪校準檔案 ＋ 3 重防雜音閘（隔走撞枱／咳聲／講嘢） ==================== */
+  const STORE_PIANO_CAL = 'os.pianoMicProfile.v90';
+  const profileListeners = new Set();
+  let pianoProfile = (() => {
+    try {
+      const raw = localStorage.getItem(STORE_PIANO_CAL);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      return (p && typeof p === 'object' && p.calibratedAt) ? p : null;
+    } catch (e) { return null; }
+  })();
+
+  function getPianoProfile() { return pianoProfile; }
+
+  function savePianoProfile(prof) {
+    pianoProfile = prof || null;
+    try {
+      if (pianoProfile) localStorage.setItem(STORE_PIANO_CAL, JSON.stringify(pianoProfile));
+      else localStorage.removeItem(STORE_PIANO_CAL);
+    } catch (e) {}
+    for (const fn of profileListeners) { try { fn(pianoProfile); } catch (e) {} }
+    return pianoProfile;
+  }
+
+  function clearPianoProfile() { return savePianoProfile(null); }
+
+  function onPianoProfileChange(fn) {
+    if (typeof fn === 'function') profileListeners.add(fn);
+  }
+
+  // 輔助：計算某頻率 f 嘅「針尖峰值 (peakDb)」同「左右半音空谷中位數 (valleyDb)」，得出針尖突出度 promDb
+  function measurePeakAndValley(fb, binHz, maxBin, f) {
+    const idx = Math.round(f / binHz);
+    if (idx < 3 || idx >= maxBin - 2) return { pk: -130, val: -130, prom: 0 };
+    const pk = Math.max(fb[idx - 1], fb[idx], fb[idx + 1]);
+    // 兩側空谷位於 ±3.2% ~ ±6.5% 頻率之間（夾喺相鄰半音之間嘅空隙）
+    const dLo = Math.max(2, Math.round(idx * 0.032));
+    const dHi = Math.max(dLo + 2, Math.round(idx * 0.065));
+    const vals = [];
+    for (let k = dLo; k <= dHi; k++) {
+      if (idx - k >= 2) vals.push(fb[idx - k]);
+      if (idx + k < maxBin) vals.push(fb[idx + k]);
+    }
+    if (!vals.length) return { pk, val: -120, prom: 0 };
+    vals.sort((a, b) => a - b);
+    const val = vals[vals.length >> 1];
+    return { pk, val, prom: pk - val };
+  }
+
+  // 輔助：統計全頻譜形狀（分辨「鋼琴尖針泛音」vs「撞枱／咳聲／拍手／吹氣寬頻雜音」）
+  function computeSpectrumShape(fb, binHz, maxBin) {
+    const loIdx = Math.max(3, Math.floor(85 / binHz));
+    const hiIdx = Math.min(maxBin - 1, Math.ceil(3500 / binHz));
+    const step = Math.max(1, Math.floor((hiIdx - loIdx) / 96));
+    const tonalVals = [];
+    let maxDb = -130;
+    for (let i = loIdx; i <= hiIdx; i += step) {
+      const v = fb[i];
+      if (isFinite(v) && v > -135) {
+        tonalVals.push(v);
+        if (v > maxDb) maxDb = v;
+      }
+    }
+    if (tonalVals.length < 10) return { medDb: -110, p90Db: -110, maxDb: -110, peakContrast: 0, hfDb: -120, subDb: -120 };
+    tonalVals.sort((a, b) => a - b);
+    const medDb = tonalVals[tonalVals.length >> 1];
+    const p90Db = tonalVals[Math.floor(tonalVals.length * 0.90)];
+
+    // 同時精細掃描高音尖峰（免漏尖細泛音針）
+    for (let i = loIdx; i <= hiIdx; i += 2) {
+      if (fb[i] > maxDb) maxDb = fb[i];
+    }
+
+    // 氣聲／咳聲高頻帶 (3600–6500 Hz)
+    const hfLo = Math.max(3, Math.floor(3600 / binHz));
+    const hfHi = Math.min(maxBin - 1, Math.ceil(6500 / binHz));
+    let hfSum = 0, hfCnt = 0;
+    const hfStep = Math.max(1, Math.floor((hfHi - hfLo) / 36));
+    for (let i = hfLo; i <= hfHi; i += hfStep) {
+      if (isFinite(fb[i])) { hfSum += fb[i]; hfCnt++; }
+    }
+    const hfDb = hfCnt ? (hfSum / hfCnt) : -120;
+
+    // 撞枱低頻悶響帶 (35–85 Hz)
+    const subLo = Math.max(2, Math.floor(35 / binHz));
+    const subHi = Math.min(maxBin - 1, Math.ceil(85 / binHz));
+    let subMax = -130;
+    for (let i = subLo; i <= subHi; i++) {
+      if (isFinite(fb[i]) && fb[i] > subMax) subMax = fb[i];
+    }
+
+    return { medDb, p90Db, maxDb, peakContrast: maxDb - medDb, hfDb, subDb: subMax };
+  }
+
+  // v90 核心：鋼琴頻譜分析 ＋ 三重抗雜音閘（供陪練、AI教練、遊戲共用）
+  function analyzePianoFrame(freqBuf, timeBuf, sr, fftSize, opts = {}) {
+    const binHz = sr / fftSize;
+    const maxBin = freqBuf.length - 2;
+    let sumSq = 0;
+    const stride = timeBuf.length > 2048 ? 4 : 2;
+    for (let i = 0; i < timeBuf.length; i += stride) sumSq += timeBuf[i] * timeBuf[i];
+    const rms = Math.sqrt(sumSq / (timeBuf.length / stride));
+
+    const nt = opts.noiseTracker ? opts.noiseTracker.update(rms, freqBuf) : { noiseRms: 0.001, specDb: -76 };
+    const cal = opts.profile !== undefined ? opts.profile : pianoProfile;
+    const sens = opts.sens != null ? opts.sens : 65;
+    const sensNorm = Math.max(0, Math.min(1, (sens - 15) / 80));
+
+    // 結合校準檔案與實時底噪決定靜音底線
+    const baseNoiseRms = cal && cal.noiseRms ? Math.max(nt.noiseRms, cal.noiseRms * 0.92) : nt.noiseRms;
+    const rmsMult = 3.2 - sensNorm * 1.45; // 3.2x .. 1.75x 底噪
+    let minRms = Math.max(baseNoiseRms * rmsMult, 0.00075);
+    if (cal && cal.pianoRms && cal.pianoRms > baseNoiseRms * 2.5) {
+      // 有校準過鋼琴正常音量：將觸發底線定喺底噪同輕彈鋼琴之間最舒服嘅安全區
+      const calFloor = baseNoiseRms + (cal.pianoRms - baseNoiseRms) * (0.20 - sensNorm * 0.10);
+      minRms = Math.max(minRms, Math.min(cal.pianoRms * 0.35, calFloor));
+    }
+
+    const noteScore = new Float32Array(128);
+    const noteRawE = new Float32Array(128);
+    const noteProm = new Float32Array(128);
+
+    if (rms < minRms) {
+      return { isPiano: false, rejected: 'silent', rms, minRms, peakContrast: 0, noteScore, noteRawE, noteProm, maxScore: 0, maxRawE: 0 };
+    }
+
+    // 第 1 重防雜音閘：頻譜形狀檢定（隔走撞枱悶響、咳聲、呼吸吹氣、拍手、翻譜沙沙聲）
+    const shape = computeSpectrumShape(freqBuf, binHz, maxBin);
+    const minContrast = opts.bigChord ? 11.2 : 13.0;
+    if (shape.peakContrast < minContrast) {
+      return { isPiano: false, rejected: 'noise', rms, minRms, peakContrast: shape.peakContrast, noteScore, noteRawE, noteProm, maxScore: 0, maxRawE: 0 };
+    }
+    if (shape.hfDb > shape.p90Db - 2.5 && shape.peakContrast < 19.5) {
+      return { isPiano: false, rejected: 'breath', rms, minRms, peakContrast: shape.peakContrast, noteScore, noteRawE, noteProm, maxScore: 0, maxRawE: 0 };
+    }
+    if (shape.subDb > shape.maxDb - 1.5 && shape.peakContrast < 16.5) {
+      return { isPiano: false, rejected: 'thump', rms, minRms, peakContrast: shape.peakContrast, noteScore, noteRawE, noteProm, maxScore: 0, maxRawE: 0 };
+    }
+
+    // 第 2 重防雜音閘：逐音局部針尖突出度（Peak - Flanking Valley）＋ 校準逐頻底噪扣除
+    const calProm = (cal && cal.minPromDb) ? cal.minPromDb : 9.2;
+    const promThr = Math.max(6.8, Math.min(14.5, calProm + (0.55 - sensNorm) * 3.8));
+    const marginDb = Math.max(7.5, 17.5 - sensNorm * 8.5);
+    const baseSpecFloor = Math.max(-92, Math.min(-38, Math.max(nt.specDb, shape.medDb) + marginDb));
+    const calNoiseArr = (cal && Array.isArray(cal.noiseNoteDb)) ? cal.noiseNoteDb : null;
+
+    let maxScore = 0;
+    let maxRawE = 0;
+    const minMidi = opts.minMidi || 36;
+    const maxMidi = opts.maxMidi || 96;
+
+    for (let m = minMidi; m <= maxMidi; m++) {
+      const f0 = 440 * Math.pow(2, (m - 69) / 12);
+      const calNoteFloor = (calNoiseArr && typeof calNoiseArr[m] === 'number') ? (calNoiseArr[m] + marginDb * 0.78) : -120;
+      const fFloor = Math.max(baseSpecFloor, calNoteFloor);
+
+      const h1 = measurePeakAndValley(freqBuf, binHz, maxBin, f0);
+      const h2 = measurePeakAndValley(freqBuf, binHz, maxBin, f0 * 2);
+      const h3 = measurePeakAndValley(freqBuf, binHz, maxBin, f0 * 3);
+      const h4 = (m <= 72) ? measurePeakAndValley(freqBuf, binHz, maxBin, f0 * 4) : { pk: -130, val: -130, prom: 0 };
+
+      const e1 = (h1.pk > fFloor && h1.prom >= promThr * 0.70) ? Math.pow(10, (h1.pk - fFloor) / 20) * Math.min(1.35, h1.prom / promThr) : 0;
+      const e2 = (h2.pk > baseSpecFloor - 2 && h2.prom >= promThr * 0.60) ? Math.pow(10, (h2.pk - (baseSpecFloor - 2)) / 20) * Math.min(1.25, h2.prom / promThr) : 0;
+      const e3 = (h3.pk > baseSpecFloor - 3 && h3.prom >= promThr * 0.55) ? Math.pow(10, (h3.pk - (baseSpecFloor - 3)) / 20) * Math.min(1.15, h3.prom / promThr) : 0;
+      const e4 = (h4.pk > baseSpecFloor - 4 && h4.prom >= promThr * 0.55) ? Math.pow(10, (h4.pk - (baseSpecFloor - 4)) / 20) : 0;
+
+      // 原始無壓制分數（專供陪練 7–8 音和弦驗證比對每個目標音！）
+      let rawE = 0;
+      if (e1 > 0) {
+        rawE = e1 + Math.min(e1 * 1.4, e2) * 0.45 + Math.min(e1 * 1.2, e3) * 0.22;
+      } else if (m <= 64 && e2 > 0.8 && e3 > 0.65) {
+        rawE = Math.min(e2, e3) * 0.72 + Math.min(e2, e4) * 0.28;
+      }
+      if (rawE > 0) {
+        noteRawE[m] = rawE;
+        if (rawE > maxRawE) maxRawE = rawE;
+      }
+      noteProm[m] = Math.max(h1.prom, m <= 64 ? Math.min(h2.prom, h3.prom) : 0);
+
+      // 第 3 重防雜音閘：鋼琴泛音一致性驗證（隔走單頻雜訊、講嘢滑音與非樂器聲）
+      let harmonicOk = false;
+      if (m <= 84) {
+        const strongF0AndH2 = (h1.prom >= promThr && h2.prom >= promThr * 0.60 && e1 > 0 && e2 > 0);
+        const strongF0AndH3 = (h1.prom >= promThr && h3.prom >= promThr * 0.60 && e1 > 0 && e3 > 0);
+        const ultraSharpF0 = (h1.prom >= promThr + 7.5 && e1 > 1.4 && (h2.prom >= 4.2 || h3.prom >= 4.2));
+        const bassHarmRescue = (m <= 64 && h2.prom >= promThr && h3.prom >= promThr * 0.82 && e2 > 0.9 && e3 > 0.75 && (h4.prom >= 4.5 || h1.prom >= 4.0));
+        harmonicOk = strongF0AndH2 || strongF0AndH3 || ultraSharpF0 || bassHarmRescue;
+      } else {
+        harmonicOk = (h1.prom >= promThr + 1.2 && e1 > 0.9 && (h2.prom >= 4.5 || h1.prom >= promThr + 6.5));
+      }
+
+      if (harmonicOk && rawE > 0) {
+        noteScore[m] = rawE;
+        if (rawE > maxScore) maxScore = rawE;
+      }
+    }
+
+    const isPiano = maxScore >= 1.15 || (opts.bigChord && maxRawE >= 1.4 && shape.peakContrast >= 12.0);
+    return {
+      isPiano,
+      rejected: isPiano ? null : 'non_tonal',
+      rms,
+      minRms,
+      promThr,
+      peakContrast: shape.peakContrast,
+      noteScore,
+      noteRawE,
+      noteProm,
+      maxScore,
+      maxRawE
+    };
+  }
+
+  // 校準專用：測量單一目標琴鍵（確認係清脆鋼琴針尖而唔係雜音，同時記錄泛音比與音量）
+  function sampleCalibrationNote(freqBuf, timeBuf, sr, fftSize, targetMidi, noiseNoteDb, noiseRms) {
+    const binHz = sr / fftSize;
+    const maxBin = freqBuf.length - 2;
+    let sumSq = 0;
+    for (let i = 0; i < timeBuf.length; i += 4) sumSq += timeBuf[i] * timeBuf[i];
+    const rms = Math.sqrt(sumSq / (timeBuf.length / 4));
+    const shape = computeSpectrumShape(freqBuf, binHz, maxBin);
+
+    if (rms < Math.max((noiseRms || 0.001) * 2.0, 0.0007)) {
+      return { status: 'quiet', rms, shape };
+    }
+    if (shape.peakContrast < 12.5 || (shape.hfDb > shape.p90Db - 2 && shape.peakContrast < 18)) {
+      return { status: 'noise', rms, shape };
+    }
+
+    const f0 = 440 * Math.pow(2, (targetMidi - 69) / 12);
+    const h1 = measurePeakAndValley(freqBuf, binHz, maxBin, f0);
+    const h2 = measurePeakAndValley(freqBuf, binHz, maxBin, f0 * 2);
+    const h3 = measurePeakAndValley(freqBuf, binHz, maxBin, f0 * 3);
+    const nf = (noiseNoteDb && typeof noiseNoteDb[targetMidi] === 'number') ? noiseNoteDb[targetMidi] : shape.medDb;
+
+    const strongMain = h1.prom >= 8.5 && h1.pk > nf + 9 && (h2.prom >= 5.0 || h3.prom >= 5.0 || targetMidi >= 84);
+    const strongBass = targetMidi <= 58 && h2.prom >= 9.0 && h3.prom >= 7.5 && h2.pk > shape.medDb + 10;
+
+    if (!strongMain && !strongBass) {
+      return { status: 'wrong_or_weak', rms, h1, h2, h3, shape };
+    }
+
+    // 確認目標鍵真係今幀最強或次強基頻（防止彈錯音都誤過校準）
+    const bestProm = strongMain ? h1.prom : Math.min(h2.prom, h3.prom);
+    return {
+      status: 'hit',
+      rms,
+      prom: bestProm,
+      h1, h2, h3,
+      h2DiffDb: h2.pk - h1.pk,
+      h3DiffDb: h3.pk - h1.pk,
+      shape
+    };
+  }
+
+  return { isIOS, isMobile, isSupported, unsupportedReason, formatError, acquire, getPreampGain, setPreampGain, onPreampChange, createNoiseTracker, levelPctFromRms, getPianoProfile, savePianoProfile, clearPianoProfile, onPianoProfileChange, measurePeakAndValley, analyzePianoFrame, sampleCalibrationNote };
 })();
 
 let pianoFilter=null, pianoMakeup=null, pianoLimiter=null;
