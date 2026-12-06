@@ -176,6 +176,13 @@ window.HubTour = (() => {
       run: () => { if (window.LyricStudio) LyricStudio.open(); }
     },
     {
+      id: 'vocal_singer', cat: 'create', icon: '🗣️', title: '人聲唱出歌詞（網頁即唱 ＋ OpenUtau / SynthV AI 歌聲）',
+      fit: '唱出歌詞／校歌領唱', needsScore: true, tourId: 'demo_mixer',
+      desc: '純網頁離線即時用童聲／女聲／男聲唱出樂譜上嘅英文與中文歌詞，亦可一鍵匯出俾免費 OpenUtau / SynthV 再匯入真人感 AI 歌聲跟譜同步播！',
+      keywords: '唱歌 歌詞唱 人聲唱 校歌 領唱 vocal singer openutau synthv ai歌手 唱歌詞 英文歌 卡拉ok',
+      run: () => { if (window.VocalSinger) VocalSinger.openPopover(); else if (window.DemoMixer) DemoMixer.open('vocal'); }
+    },
+    {
       id: 'demo_mixer', cat: 'create', icon: '🎙️', title: '唱作人 Demo 錄音室與迷你混音台',
       fit: '疊錄清唱＋做專業 Demo', needsScore: true, tourId: 'demo_mixer',
       desc: '戴耳筒跟伴奏錄真人清唱（支援預備拍、延遲校準與 Punch-in 分段重錄）、每軌音量/Pan/殘響、一鍵人聲避讓與母帶潤色。',

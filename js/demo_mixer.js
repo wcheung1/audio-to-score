@@ -50,8 +50,10 @@ window.DemoMixer = (() => {
     buffer: null,       // AudioBuffer (mono or stereo, song-aligned from t=0)
     envelope: null,     // Float32Array RMS per 50ms frame (for Vocal Ducking)
     envStepSec: 0.05,
-    latencyMs: -60,     // 預設 -60ms 補償常見麥克風與耳筒緩衝延遲
+    latencyMs: -60,     // 預設 -60ms 補償常見麥克風與耳筒緩衝延遲；匯入 AI 歌聲檔自動歸 0ms
     enabled: true,
+    autoMuteMidiVoice: true, // v99：匯入 OpenUtau / SynthV / 真人歌聲時自動靜音原 MIDI 人聲軌，防重疊
+    sourceKind: 'mic',       // 'mic' | 'import'
     recording: false,
     phase: 'idle',      // v70 明確狀態機：'idle' | 'arming' | 'countin' | 'recording' | 'stopping'
     countInTimers: [],
@@ -267,6 +269,22 @@ window.DemoMixer = (() => {
     updateVocalMetaUI();
     drawWaveform();
     renderChannels();
+    if (window.VocalSinger && typeof VocalSinger.syncButtonUI === 'function') VocalSinger.syncButtonUI();
+  }
+
+  function hasActiveVocalTrack() {
+    return !!(vocal.buffer && vocal.enabled);
+  }
+
+  function shouldMuteMidiVoice() {
+    return !!(vocal.buffer && vocal.enabled && vocal.autoMuteMidiVoice);
+  }
+
+  function exportSynthVOnly() {
+    if (!S || !S.arr) { alert('請先載入一份樂譜！'); return; }
+    const xml = buildSynthVMusicXML(S.arr, S.title || 'Song', 0);
+    download(new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml' }), safeName(S.title) + '_Vocal_OpenUtau_SynthV.musicxml');
+    setStat('⬇ 已下載單軌人聲歌詞 MusicXML！直接拖入免費 OpenUtau 或 Synthesizer V 即可生成真人感歌聲，再匯入返嚟同步播！');
   }
 
   function updateVocalMetaUI() {
@@ -668,8 +686,14 @@ window.DemoMixer = (() => {
       const ab = await file.arrayBuffer();
       const ctx = Tone.context.rawContext || Tone.getContext().rawContext;
       const decoded = await ctx.decodeAudioData(ab.slice(0));
+      vocal.sourceKind = 'import';
+      vocal.latencyMs = 0;
+      vocal.enabled = true;
+      if ($d('dmLatencyMs')) $d('dmLatencyMs').value = '0';
+      if ($d('dmVocalEnable')) $d('dmVocalEnable').checked = true;
       setVocalBuffer(decoded);
-      setStat(`✅ 已匯入清唱音檔「${file.name}」（${decoded.duration.toFixed(1)} 秒）作為人聲參考軌！`);
+      if (typeof buildPart === 'function') buildPart();
+      setStat(`✅ 已匯入人聲／AI 歌聲「${file.name}」（${decoded.duration.toFixed(1)} 秒）！已自動將延遲歸 0 ms${vocal.autoMuteMidiVoice ? '並靜音原 MIDI 人聲防重疊' : ''}，按 ▶ 即刻同五線譜同步播！`);
     } catch (err) {
       alert('無法解碼此音檔：' + (err.message || err));
     }
@@ -896,8 +920,31 @@ window.DemoMixer = (() => {
         }
       }
 
-      // 排程各分部音符
+      // 排程各分部音符（v99：若開啟網頁「歌詞唱出來」且冇匯入真人音檔，離線渲染亦自動唱出歌詞！）
+      const vsOfflineOn = !!(window.VocalSinger && VocalSinger.isEnabled() && !incVocal && !isStem);
+      const offCtxV = Tone.context.rawContext || Tone.getContext().rawContext;
+      const vsStrip = vsOfflineOn ? makeStrip('vocal', true) : null;
+      const vsDest = vsStrip ? (vsStrip.input || vsStrip._gainNode || vsStrip) : null;
       parts.forEach((p, i) => {
+        if (incVocal && vocal.autoMuteMidiVoice && /人聲|vocal|voice|melody|主唱/i.test(p.label || p.name || '')) return;
+        if (vsOfflineOn && VocalSinger.isPartSung(i, V) && vsDest && offCtxV) {
+          const byS = new Map();
+          for (const n of p.notes) { const k = Math.round(n.s * 12); if (!byS.has(k)) byS.set(k, []); byS.get(k).push(n); }
+          let prevV = 'AA';
+          for (const [, g] of [...byS.entries()].sort((a, b) => a[0] - b[0])) {
+            g.sort((a, b) => b.pitch - a.pitch);
+            const lyN = g.find(x => x.ly && x.ly.some(Boolean));
+            const syl = lyN ? String(lyN.ly.find(Boolean) || '') : '';
+            const gm = 1 / Math.sqrt(Math.max(1, g.length));
+            g.forEach((n, gi) => {
+              const q0Sw = swingQ(n.s / 4), q1Sw = swingQ(Art.end(n)), t = qToSec(q0Sw) + 0.05;
+              const sp = Art.dynSpec(n, hpMap.get(n) || 0, 0);
+              const vw = VocalSinger.triggerNote(n.pitch, Math.max(0.07, qToSec(q1Sw) - qToSec(q0Sw)), t, sp.gain, gi === 0 ? syl : '', prevV, { ctx: offCtxV, dest: vsDest, harmony: gi > 0, gainMult: gm });
+              if (gi === 0 && vw) prevV = vw;
+            });
+          }
+          return;
+        }
         const inst = ins[i];
         if (!inst) return;
         const rl = Art.roll(p.notes);
@@ -962,8 +1009,9 @@ window.DemoMixer = (() => {
 
   function extractLeadMelodyNotes(arr) {
     if (!arr) return [];
-    // 優先搵標為人聲／主旋律嘅分部，否則取右手最高單音旋律線
-    const vocPart = (arr.parts || []).find(p => !p.drum && (p.notes || []).length && /人聲|vocal|voice|melody|主唱/i.test(p.label || p.name || ''));
+    // v99：最優先搵帶有歌詞嘅非鼓分部，其次先按「人聲／Voice」名稱，最後取鋼琴右手最高旋律線
+    const vocPart = (arr.parts || []).find(p => !p.drum && (p.notes || []).some(n => n.ly && n.ly.some(Boolean)))
+      || (arr.parts || []).find(p => !p.drum && (p.notes || []).length && /人聲|vocal|voice|melody|主唱/i.test(p.label || p.name || ''));
     const src = vocPart ? vocPart.notes : ((arr.rh && arr.rh.length) ? arr.rh : (arr.lh || []));
     const byS = new Map();
     for (const n of src) {
@@ -1410,9 +1458,9 @@ window.DemoMixer = (() => {
     modal.innerHTML = `
       <div class="dm-card">
         <div class="dm-head">
-          <h2>🎙️ 唱作人 Demo 錄音室與混音台 <span class="dm-badge">v60 Studio</span></h2>
+          <h2>🎙️ 人聲伴唱 / AI 歌聲與混音台 <span class="dm-badge">v99 Vocal Studio</span></h2>
           <div class="dm-tabs">
-            <button type="button" class="dm-tab on" id="dmTabVocal">🎙️ 真人清唱參考軌</button>
+            <button type="button" class="dm-tab on" id="dmTabVocal">🎙️ 真人清唱 / AI 歌聲軌</button>
             <button type="button" class="dm-tab" id="dmTabMix">🎚️ 迷你多軌混音台</button>
             <button type="button" class="dm-tab" id="dmTabDaw">🎛️ DAW 工程包匯出</button>
           </div>
@@ -1422,8 +1470,15 @@ window.DemoMixer = (() => {
 
         <div class="dm-stat" id="dmStat">戴上耳筒一邊聽住鋼琴伴奏一邊錄清唱 Demo，喺混音台開「人聲避讓」同「母帶潤色」，再一鍵匯出 Logic Pro / Cubase / Synthesizer V 工程包！</div>
 
-        <!-- TAB 1: 真人清唱參考軌 -->
+        <!-- TAB 1: 真人清唱 / OpenUtau & SynthV AI 歌聲軌 -->
         <div class="dm-pane" id="dmPaneVocal">
+          <div class="dm-bar" style="background:rgba(16,185,129,0.10);border:1px solid rgba(52,211,153,0.32);border-radius:8px;padding:7px 10px;margin-bottom:8px">
+            <b style="color:#6ee7b7;font-size:12.5px">🤖 OpenUtau / SynthV 真人感 AI 歌聲橋接：</b>
+            <button type="button" class="dm-btn" id="dmQuickSynthV" title="一鍵下載乾淨單軌人聲歌詞 MusicXML，拖入免費 OpenUtau 或 Synthesizer V 即出真人感歌聲">⬇ ① 匯出給 OpenUtau / SynthV</button>
+            <label class="dm-btn primary" style="cursor:pointer" title="匯入由 OpenUtau / Synthesizer V 或手機錄製嘅人聲 WAV / MP3 / M4A，自動歸 0 ms 同步跟譜播">📂 ② 匯入 AI 歌聲檔<input type="file" id="dmAiVocalImport" accept="audio/*,.wav,.mp3,.m4a,.ogg" hidden></label>
+            <label title="匯入真人或 AI 歌聲後自動靜音原本嘅 MIDI 人聲「嗚～」音色，避免兩把聲重疊"><input type="checkbox" id="dmAutoMuteMidi" checked> 🔇 自動靜音原 MIDI 人聲</label>
+            <button type="button" class="dm-btn" id="dmKaraokeBtn" title="一鍵開關人聲軌（練唱伴奏／原唱示範即時切換）">🎤 原唱／卡拉 OK</button>
+          </div>
           <div class="dm-bar">
             <button type="button" class="dm-btn rec" id="dmRecBtn" title="一邊聽住目前樂譜伴奏、一邊用電腦咪錄清唱參考軌">● 開始錄清唱</button>
             <button type="button" class="dm-btn" id="dmStopBtn" disabled>■ 停止</button>
@@ -1436,7 +1491,10 @@ window.DemoMixer = (() => {
           <div class="dm-bar">
             <label title="只重錄第 A 至第 B 小節並自動 25ms Crossfade 無縫拼接，保留其餘小節原本清唱"><input type="checkbox" id="dmPunchOn"> ✂️ 分段重錄 (Punch-in)</label>
             <label>第 <input type="number" id="dmPunchA" min="1" value="1" style="width:52px"> 至 <input type="number" id="dmPunchB" min="1" value="4" style="width:52px"> 小節</label>
-            <label title="電腦麥克風錄音如有少少慢半拍，調負數（例 -60 ms）即可將清唱提早對齊拍點">⏱ 延遲校準 <input type="number" id="dmLatencyMs" min="-300" max="300" step="5" value="-60" style="width:66px"> ms</label>
+            <label title="調整人聲對齊拍點（負數提早、正數延後；AI 歌聲檔預設 0 ms，範圍 ±5000 ms）">⏱ 對齊偏移 <input type="number" id="dmLatencyMs" min="-5000" max="5000" step="10" value="-60" style="width:74px"> ms</label>
+            <button type="button" class="dm-btn" id="dmLatMinus" style="padding:3px 7px" title="提早 50 ms">-50</button>
+            <button type="button" class="dm-btn" id="dmLatZero" style="padding:3px 7px" title="歸零（AI 歌聲標準對齊）">0</button>
+            <button type="button" class="dm-btn" id="dmLatPlus" style="padding:3px 7px" title="延後 50 ms">+50</button>
             <span style="flex:1"></span>
             <label class="dm-btn" style="cursor:pointer" title="亦可以直接匯入你用手機錄好嘅清唱 WAV / MP3 / M4A">📂 匯入清唱檔<input type="file" id="dmVocalImport" accept="audio/*,.wav,.mp3,.m4a,.ogg" hidden></label>
             <button type="button" class="dm-btn danger" id="dmVocalClear">🗑 清除清唱</button>
@@ -1534,9 +1592,43 @@ window.DemoMixer = (() => {
       if (S.playing) { pause(); $d('dmPlaySyncBtn').textContent = '▶ 同步試聽伴奏＋清唱'; }
       else { play(); $d('dmPlaySyncBtn').textContent = '❚❚ 暫停試聽'; }
     };
-    $d('dmVocalEnable').onchange = e => { vocal.enabled = !!e.target.checked; if (!vocal.enabled) syncStopVocal(); drawWaveform(); };
+    $d('dmVocalEnable').onchange = e => {
+      vocal.enabled = !!e.target.checked;
+      if (!vocal.enabled) syncStopVocal();
+      if (typeof buildPart === 'function') buildPart();
+      if (window.VocalSinger) VocalSinger.syncButtonUI();
+      drawWaveform();
+    };
     $d('dmExportIncludeVocal').onchange = e => { mixState.exportIncludeVocal = !!e.target.checked; };
-    $d('dmLatencyMs').onchange = e => { vocal.latencyMs = clamp(+e.target.value || 0, -300, 300); e.target.value = vocal.latencyMs; updateVocalMetaUI(); drawWaveform(); };
+    const setLat = ms => {
+      vocal.latencyMs = clamp(Math.round(ms || 0), -5000, 5000);
+      if ($d('dmLatencyMs')) $d('dmLatencyMs').value = String(vocal.latencyMs);
+      updateVocalMetaUI();
+      drawWaveform();
+      if (S && S.playing && S.mode === 'score') syncStart(curQ(), S.speed || 1);
+    };
+    $d('dmLatencyMs').onchange = e => setLat(+e.target.value || 0);
+    if ($d('dmLatMinus')) $d('dmLatMinus').onclick = () => setLat(vocal.latencyMs - 50);
+    if ($d('dmLatZero')) $d('dmLatZero').onclick = () => setLat(0);
+    if ($d('dmLatPlus')) $d('dmLatPlus').onclick = () => setLat(vocal.latencyMs + 50);
+    if ($d('dmQuickSynthV')) $d('dmQuickSynthV').onclick = () => exportSynthVOnly();
+    if ($d('dmAiVocalImport')) $d('dmAiVocalImport').onchange = e => { if (e.target.files[0]) importVocalFile(e.target.files[0]); e.target.value = ''; };
+    if ($d('dmAutoMuteMidi')) $d('dmAutoMuteMidi').onchange = e => {
+      vocal.autoMuteMidiVoice = !!e.target.checked;
+      if (typeof buildPart === 'function') buildPart();
+      setStat(vocal.autoMuteMidiVoice ? '🔇 已啟用：匯入 AI／真人歌聲時自動靜音原 MIDI 人聲軌。' : '已關閉自動靜音原 MIDI 人聲軌。');
+    };
+    if ($d('dmKaraokeBtn')) $d('dmKaraokeBtn').onclick = () => {
+      if (!vocal.buffer) { setStat('💡 請先錄清唱或匯入 AI 歌聲檔，即可一鍵切換原唱／卡拉 OK 伴奏！'); return; }
+      vocal.enabled = !vocal.enabled;
+      if ($d('dmVocalEnable')) $d('dmVocalEnable').checked = vocal.enabled;
+      if (!vocal.enabled) syncStopVocal();
+      else if (S && S.playing && S.mode === 'score') syncStart(curQ(), S.speed || 1);
+      if (typeof buildPart === 'function') buildPart();
+      if (window.VocalSinger) VocalSinger.syncButtonUI();
+      drawWaveform();
+      setStat(vocal.enabled ? '🎤 已切回【原唱模式】：同步播放人聲＋鋼琴伴奏' : '🎹 已切去【卡拉 OK 伴奏模式】：暫時靜音人聲等你跟鋼琴練唱！');
+    };
     $d('dmPunchOn').onchange = () => drawWaveform();
     $d('dmPunchA').onchange = () => drawWaveform();
     $d('dmPunchB').onchange = () => drawWaveform();
@@ -1717,6 +1809,9 @@ window.DemoMixer = (() => {
     tick,
     renderMixedAudio,
     exportDawProjectZip,
+    exportSynthVOnly,
+    hasActiveVocalTrack,
+    shouldMuteMidiVoice,
     buildDawMidiBytes,
     buildSynthVMusicXML,
     buildSummaryTxt,

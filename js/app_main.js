@@ -453,6 +453,7 @@ function loadTracks(tracks, keepArr){
   S.opts.shift=0; showEmpty(false); $('job').classList.remove('show'); renderTrackPanel(); applyTracks(false);
   if(!keepArr && S.pendingApp) applyAppSettings(S.pendingApp); S.pendingApp=null;
   if(window.LibSearch) LibSearch.onScoreLoaded();
+  if(window.VocalSinger) VocalSinger.onScoreLoaded();
 }
 // 「播邊啲」同「PDF 印邊啲」用樂器名記低（匯入之後次序可能唔同）
 function staffKeyOf(label){ if(label==='RH'||label==='LH') return label; const i=(S.arr&&S.arr.parts||[]).findIndex(p=>p.label===label); return i>=0?'P'+i:null; }
@@ -683,6 +684,7 @@ function rearrange(keepPos){
   renderScore(); buildPart(); seekQ(q); if(was) play();
   const lyCnt=S.arr.rh.concat(S.arr.lh,...(S.arr.parts||[]).map(p=>p.notes||[])).filter(n=>n.ly&&n.ly.some(Boolean)).length;
   $('tstat').textContent=`${S.sourceLabel} · ${S.arr.key.name.replace(/m$/,' 小調').replace(/^([A-G][#b]?)$/,'$1 大調')} · ${S.arr.meter?S.arr.meter.beats+'/'+S.arr.meter.beatType:S.arr.B+'/4'} · ♩=${S.arr.bpm} · ${S.arr.totalBars} 小節`+(lyCnt?` · 歌詞 ${lyCnt} 字`:'');
+  if(window.VocalSinger) VocalSinger.syncButtonUI();
 }
 
 /* ---------- 樂譜 ---------- */
@@ -1961,7 +1963,37 @@ function buildPart(){
   const nm=p=>Tone.Frequency(p,'midi').toNote();
   if(S.mode==='score'){ T().bpm.value=S.arr.bpm*S.speed;
     const V=PV(), mu=new Set([...(S.mute||[]), ...(S._prMute||[])]), hpMap=hairpinSteps(V), exMods=exprNoteMods(V); applyPianoVol();
-    const groups=[[(mu.has('RH')?[]:V.rh).concat(mu.has('LH')?[]:V.lh), null, true], ...(V.parts||[]).map((p,i)=>[mu.has('P'+i)?[]:p.notes, Inst.forPart({...p, vol:((S.arr.parts||[])[i]||p).vol}, 'P'+i), false, p.drum])];
+    const aiMuteVoc=!!(window.DemoMixer && typeof DemoMixer.shouldMuteMidiVoice==='function' && DemoMixer.shouldMuteMidiVoice());
+    const vsInfo=(window.VocalSinger && typeof VocalSinger.getLyricTargetInfo==='function') ? VocalSinger.getLyricTargetInfo(V) : {kind:'none'};
+    const vsOn=!!(window.VocalSinger && VocalSinger.isEnabled() && !aiMuteVoc);
+    const groups=[[(mu.has('RH')?[]:V.rh).concat(mu.has('LH')?[]:V.lh), null, true, false, -1], ...(V.parts||[]).map((p,i)=>{
+      const skipForAi = aiMuteVoc && vsInfo.kind==='part' && vsInfo.partIndex===i;
+      const useVs = vsOn && !mu.has('P'+i) && VocalSinger.isPartSung(i, V);
+      return [(mu.has('P'+i) || skipForAi || useVs)?[]:p.notes, Inst.forPart({...p, vol:((S.arr.parts||[])[i]||p).vol}, 'P'+i), false, p.drum, i];
+    })];
+    const scheduleVocalNotes=(notesList)=>{
+      const byS=new Map();
+      for(const n of notesList){ const k=Math.round(n.s*12); if(!byS.has(k)) byS.set(k,[]); byS.get(k).push(n); }
+      let prevV='AA';
+      for(const [, g] of [...byS.entries()].sort((a,b)=>a[0]-b[0])){
+        g.sort((a,b)=>b.pitch-a.pitch);
+        const lyHolder=g.find(x=>x.ly && x.ly.some(Boolean));
+        const syl=lyHolder ? String(lyHolder.ly.find(Boolean)||'') : '';
+        const phNext=window.VocalSinger ? VocalSinger.textToPhoneme(syl, prevV) : {vowel:prevV};
+        const gm=1/Math.sqrt(Math.max(1, g.length));
+        g.forEach((n,gi)=>{
+          const qRaw=n.s/4, t0=swingQ(qRaw), t1=swingQ(Art.end(n));
+          const mTick=Math.round(t0*PPQ), durT=Math.max(1, Math.round((t1-t0)*PPQ));
+          const sp=Art.dynSpec(n, hpMap.get(n)||0, 0, 1);
+          evs.push({time:mTick+'i', _tick:mTick, isVocalSing:true, p:n.pitch, dur:durT, vel:sp.gain, syl:gi===0?syl:'', prevVowel:prevV, harmony:gi>0, gainMult:gm});
+        });
+        if(phNext && phNext.vowel) prevV=phNext.vowel;
+      }
+    };
+    if(vsOn){
+      (V.parts||[]).forEach((p,i)=>{ if(!mu.has('P'+i) && VocalSinger.isPartSung(i, V)) scheduleVocalNotes(p.notes||[]); });
+      if(!mu.has('RH') && VocalSinger.isRhSung(V)) scheduleVocalNotes((V.rh||[]).filter(n=>n.ly && n.ly.some(Boolean)));
+    }
     const pnoCutByTick=new Map();
     for(const [list, inst, ped, drum] of groups){ const rl=Art.roll(list); for(const n of list){ let e=Art.end(n);
       if(ped && !n.stacc && S.pedal.length){ const te=S.an.tOf(e), pe=pedEnd(te); if(pe>te) e=Math.max(e,S.an.qOf(pe)); }
@@ -2001,6 +2033,7 @@ function buildPart(){
   let lastFltTime=-1, lastFltHz=0;
   part=new Tone.Part((time,ev)=>{
     if(ev.isTempo){ try{ if(!(window.Practice && Practice.running)) T().bpm.setValueAtTime(S.arr.bpm*S.speed*ev.tempoMult, time); }catch(e){} return; }
+    if(ev.isVocalSing && window.VocalSinger){ VocalSinger.triggerNote(ev.p, Tone.Ticks(ev.dur).toSeconds(), time, ev.vel, ev.syl, ev.prevVowel, {harmony:ev.harmony, gainMult:ev.gainMult}); return; }
     if(ev.drum){ ev.inst.hit(ev.p, time, ev.vel); return; }
     const inst=ev.inst&&ev.inst.loaded!==false&&!ev.inst.failed?ev.inst:sampler;
     if(inst===sampler && ev.cutoff && pianoFilter && (Math.abs(time-lastFltTime)>0.004 || ev.cutoff!==lastFltHz)){
@@ -2024,6 +2057,7 @@ function curQ(){ if(!S.arr) return 0;
 function seekQ(q){ if(!S.arr) return; q=Math.max(0,Math.min(q,S.mode==='score'?playTotalQ():S.arr.totalQ));
   if(S.mode==='audio'){ if(audioEl.getAttribute('src')) audioEl.currentTime=Math.max(0,(window.Masterclass && Masterclass.hasAlignMap())?Masterclass.timeOfQ(q):S.an.tOf(q)); }
   else { const ticks=S.mode==='score'?q*T().PPQ:Math.max(0,S.an.tOf(q))*T().PPQ; T().ticks=Math.round(ticks); if(S.mode==='score' && S.arr){ const tm=(window.Practice&&Practice.running)?1:exprTempoMultAtQ(q, S.arr); try{ T().bpm.value=S.arr.bpm*S.speed*tm; }catch(e){} } if(sampler) sampler.releaseAll(); Inst.releaseAll(); resetPianoFilter(12000); }
+  if(window.VocalSinger) VocalSinger.releaseAll();
   if(window.DemoMixer) DemoMixer.syncSeek(q);
   S.hl=-1; }
 async function play(startAtAudioTime){ if(!S.arr) return;
@@ -2031,9 +2065,10 @@ async function play(startAtAudioTime){ if(!S.arr) return;
   else { await ensureSampler(); applyPianoVol(); if(window.MidiSoundPref) MidiSoundPref.applyToneMute(); if(S.mode==='score') await ensureParts(); if(!part) buildPart(); if(typeof startAtAudioTime==='number' && isFinite(startAtAudioTime)) T().start(startAtAudioTime); else T().start(); if(S.mode==='score' && window.DemoMixer) DemoMixer.syncStart(curQ(), S.speed); }
   S.playing=true; $('btnPlay').textContent='❚❚'; syncPureFloatDot(); }
 function pause(){ if(S.mode==='audio') audioEl.pause(); else { T().pause(); if(sampler) sampler.releaseAll(); Inst.releaseAll(); resetPianoFilter(12000); }
+  if(window.VocalSinger) VocalSinger.releaseAll();
   if(window.DemoMixer) DemoMixer.syncPause();
   S.playing=false; $('btnPlay').textContent='▶'; syncPureFloatDot(); }
-function stopAll(){ if(S.playing) pause(); try{ T().stop(); }catch(e){} audioEl.pause(); syncPureFloatDot(); }
+function stopAll(){ if(S.playing) pause(); if(window.VocalSinger) VocalSinger.releaseAll(); try{ T().stop(); }catch(e){} audioEl.pause(); syncPureFloatDot(); }
 function setMode(m,silent){ if(m===S.mode) return; const q=curQ(); const was=S.playing; if(was) pause(); try{ T().stop(); }catch(e){}
   S.mode=m; [...$('modeSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
   $('metro').disabled=m!=='score';
@@ -3150,7 +3185,7 @@ function parseMusicXML(text){
   const L=[]; for(let i=0;i<nM;i++){ const c=content(i), nm=nominal[i];
     if(nm==null) L.push(c||4);
     // 唔夠長嘅小節：弱起、反覆記號 / D.C. 前面、最尾嗰個先當真；其他（多數係 OMR 漏音）照拍號長度，免得後面小節線全部錯位
-    else if(c>0 && c<nm-1e-6 && (i===0 || i===nM-1 || P.some(p=>{ const m=p.M[i]; return m && (m.implicit || m.back || m.endStop || m.jump.dacapo || m.jump.dalsegno || m.jump.fine); }) || P.some(p=>p.M[i+1]&&p.M[i+1].fwd))) L.push(c);
+    else if(c>0 && c<nm-1e-6 && (i===0 || i===nM-1 || P.some(p=>{ const m=p.M[i]; return m && (m.implicit || m.back || m.barStyle==='double' || m.endStop || m.jump.dacapo || m.jump.dalsegno || m.jump.fine); }) || P.some(p=>p.M[i+1]&&p.M[i+1].fwd) || P.some(p=>p.M[i-1]&&(p.M[i-1].back||p.M[i-1].barStyle==='double')))) L.push(c);
     else L.push(nm); }
   const tsChanges=new Set(times.map(t=>t.beats+'/'+t.beatType));
   // ---- 第三步：展開反覆記號（|: :|、第一 / 第二房子、D.C. / D.S. / Coda / Fine）----

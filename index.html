@@ -121,7 +121,7 @@
           <button data-exp="abc">ABC 記譜 (.abc)<small>純文字樂譜格式</small></button>
         </div>
       </div>
-      <button class="btn" id="btnGuide" title="Music Editor v96 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
+      <button class="btn" id="btnGuide" title="Music Editor v99 全功能操作說明與快速搜尋（隨時查每個功能點玩兼一鍵打開）">❓ 說明</button>
     </div>
   </header>
   <div class="sl-tabbar" id="slTabBar" hidden></div>
@@ -235,7 +235,7 @@
     <div class="overlay" id="empty">
       <div class="card" style="max-width:780px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <h2 style="margin:0">👋 歡迎使用 Music Editor v96（掃譜融合全面強化・網頁原生支援中途轉拍號＋小節內換譜號＋原譜 8va）</h2>
+          <h2 style="margin:0">👋 歡迎使用 Music Editor v99（🗣️ 網頁即時唱出歌詞人聲引擎 ＋ OpenUtau / SynthV 真人感 AI 歌聲一鍵同步橋接）</h2>
           <button type="button" class="btn primary" id="btnEmptyOpenHub">🏠 打開「我要做乜？」主控台</button>
         </div>
         <p style="margin:6px 0 4px">唔使記掣喺邊！先揀你而家最想做嘅事，或者直接喺下面拖入音頻／樂譜檔：</p>
@@ -294,6 +294,7 @@
     <span class="tstat" id="tstat"></span>
     <div class="spacer"></div>
     <span class="mutewrap"><button class="mini" id="btnMute" title="播放邊幾種樂器：例如淨係聽左手、或者熄咗某一種樂器" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🎚<span class="mtxt"> 播邊啲</span></button><div class="mutepop" id="mutePop" hidden></div></span>
+    <span class="mutewrap"><button class="mini" id="btnVocalSing" title="v99 人聲歌詞唱出來：純網頁離線即時唱出英文／中文歌詞（童聲／女聲／男聲），或一鍵橋接 OpenUtau / SynthV 真人感 AI 歌聲同步播" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🗣️<span class="mtxt"> 歌詞唱</span></button><div class="mutepop" id="vocalPop" hidden style="min-width:270px"></div></span>
     <button class="mini" id="btnMuteMidi" title="v75 一鍵靜音全部電腦 MIDI 琴聲（只保留廣東話老師旁白同你部真鋼琴聲，全模式永久記憶）" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🎹 MIDI聲：開</button>
     <button class="mini" id="btnSnd" title="測試聲音：iPad / iPhone 冇聲就撳呢個" style="background:rgba(0,0,0,.2);color:#e6fff7;border-color:transparent">🔊 測試聲音</button>
     <span class="kbnav" title="下面琴鍵顯示邊一段：◀ ▶ 移低 / 移高一個八度，－ ＋ 少啲 / 多啲琴鍵（琴鍵會肥啲 / 瘦啲）。揀譜上嘅音，琴鍵會自動跟去嗰個音域。">琴鍵 <button class="tbtn" id="kbL">◀</button><b id="kbRange">—</b><button class="tbtn" id="kbR">▶</button><button class="tbtn" id="kbLess" title="少啲琴鍵（每粒肥啲，易撳）">－</button><button class="tbtn" id="kbMore" title="多啲琴鍵">＋</button></span>
@@ -828,6 +829,7 @@
 <script src="js/songcraft.js"></script>
 <script src="js/lyric_studio.js"></script>
 <script src="js/demo_mixer.js"></script>
+<script src="js/vocal_singer.js"></script>
 <script src="js/theory_xray.js"></script>
 <script src="js/theory_narrator.js"></script>
 <script src="js/annotator.js"></script>
