@@ -139,6 +139,13 @@ window.HubTour = (() => {
       run: () => { if (window.SetlistPdf) SetlistPdf.openSetlistModal(); }
     },
     {
+      id: 'cello_guide', cat: 'practice', icon: '🎻', title: '大提琴出貓轉換器 ＋ 實時 4 弦指板亮燈',
+      fit: '大提琴初學／快速上手神器', needsScore: false, tourId: null,
+      desc: '左側直向 A-D-G-C 指板 ＋ 👐 立體半透明 Ghost 手指 ＋ 🎻 指板重疊微斜 Ghost 琴弓大箭嘴 ＋ ✨ 霓虹閃耀實時音 ＋ 下方未來 4 音排隊，可選譜面與 PDF 印出 ∏/V！',
+      keywords: '大提琴 cello 出貓 指板 貼紙 把位 c弦 g弦 d弦 a弦 弦名 指號 巴赫 音準 四弦 ghost fingers bow 上弓 下弓 弓法',
+      run: () => { if (window.CelloGuide) CelloGuide.open(); }
+    },
+    {
       id: 'tuner_tool', cat: 'stand', icon: '🎚️', title: '±1 cent 半音調音器',
       fit: '檢查鋼琴／樂器音準', needsScore: false, tourId: null,
       desc: '精準 YIN 指針調音器：即時顯示音名、Hz 與音分偏差（±5 cents 亮綠燈），支援 A4 = 438–444 Hz 與播放基準音。',

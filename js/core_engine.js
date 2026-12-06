@@ -508,14 +508,14 @@ const Core = (() => {
     const qs=(t,g)=>Math.max(0, Math.round(an.qOf(t)*4/g)*g);
     // 量化：起音貼近八分音符位就歸去八分音符位；長音嘅收尾歸去八分 / 四分音符位，減少碎音同連音線
     const quant=(n,g)=>{
-      const ex=exactQ(an,n,g); if(ex) return {pitch:n.pitch, s:ex[0], e:ex[1], vel:n.velocity, rd:n.end-n.start, t0:n.start, hand:n.hand, art:n.art, slur:n.slur, dyn0:n.dyn0, v2:n.v2, ly:n.ly, orn:n.orn, grace:n.grace, finger0:n.finger0, fingerUser:n.fingerUser, sp:n.sp, cautAcc:n.cautAcc, hpS:n.hpS, hpE:n.hpE};
+      const ex=exactQ(an,n,g); if(ex) return {pitch:n.pitch, s:ex[0], e:ex[1], vel:n.velocity, rd:n.end-n.start, t0:n.start, hand:n.hand, art:n.art, slur:n.slur, bow:n.bow, dyn0:n.dyn0, v2:n.v2, ly:n.ly, orn:n.orn, grace:n.grace, finger0:n.finger0, fingerUser:n.fingerUser, sp:n.sp, cautAcc:n.cautAcc, hpS:n.hpS, hpE:n.hpE};
       const qs4=Math.max(0,an.qOf(n.start)*4), qe4=Math.max(0,an.qOf(n.end)*4);
       let s=Math.round(qs4/g)*g;
       if(g===1){ const ev=2*Math.round(qs4/2); if(Math.abs(qs4-ev)<=0.6) s=ev; }
       let e=Math.round(qe4/g)*g;
       if(e-s>=3){ const e2=2*Math.round(qe4/2); if(e2>s) e=e2; }
       if(e-s>=6){ const e4=4*Math.round(qe4/4); if(e4>s && Math.abs(qe4-e4)<=1.2) e=e4; }
-      if(e<=s) e=s+g; return {pitch:n.pitch, s, e, vel:n.velocity, rd:n.end-n.start, t0:n.start, hand:n.hand, art:n.art, slur:n.slur, dyn0:n.dyn0, ly:n.ly, orn:n.orn, grace:n.grace, finger0:n.finger0, fingerUser:n.fingerUser, sp:n.sp, cautAcc:n.cautAcc, hpS:n.hpS, hpE:n.hpE}; };
+      if(e<=s) e=s+g; return {pitch:n.pitch, s, e, vel:n.velocity, rd:n.end-n.start, t0:n.start, hand:n.hand, art:n.art, slur:n.slur, bow:n.bow, dyn0:n.dyn0, ly:n.ly, orn:n.orn, grace:n.grace, finger0:n.finger0, fingerUser:n.fingerUser, sp:n.sp, cautAcc:n.cautAcc, hpS:n.hpS, hpE:n.hpE}; };
     const fine=raw.map(n=>quant(n,1));
     let totalSteps=Math.max(0,Math.ceil((opts.minQ||0)*4)); for(const n of fine) if(n.e>totalSteps) totalSteps=n.e;
     const totalBars=Math.max(1, Math.ceil(totalSteps/barSteps));
@@ -659,12 +659,12 @@ const Core = (() => {
   function arrangePart(raw, an, level, totalBars, B, program=-1, isDrum=false){
     const L=LEVELS[level], barSteps=B*4, cap=totalBars*barSteps;
     const artOf=n=>n.art?{stacc:!!n.art.stacc||undefined, accent:!!n.art.accent||undefined, orn:n.orn}:(n.orn?{orn:n.orn}:{});   // 匯入樂譜嘅跳音、重音、裝飾音都保留
-    const quant0=n=>{ const ly=n.ly?n.ly.slice():undefined; const ex=exactQ(an,n,L.grid); if(ex) return {pitch:n.pitch, s:ex[0], e:Math.min(ex[1],cap), vel:n.velocity, ly, grace:n.grace, sp:n.sp, hpS:n.hpS, hpE:n.hpE};
+    const quant0=n=>{ const ly=n.ly?n.ly.slice():undefined; const ex=exactQ(an,n,L.grid); if(ex) return {pitch:n.pitch, s:ex[0], e:Math.min(ex[1],cap), vel:n.velocity, ly, slur:n.slur, bow:n.bow, grace:n.grace, sp:n.sp, hpS:n.hpS, hpE:n.hpE};
       const qs4=Math.max(0,an.qOf(n.start)*4), qe4=Math.max(0,an.qOf(n.end)*4);
       let s=Math.round(qs4/L.grid)*L.grid; if(L.grid===1){ const ev=2*Math.round(qs4/2); if(Math.abs(qs4-ev)<=0.6) s=ev; }
       if(isDrum) return {pitch:n.pitch, s, e:Math.min(s+Math.max(2,L.grid),cap), vel:n.velocity};
       let e=Math.round(qe4/L.grid)*L.grid; if(e-s>=3){ const e2=2*Math.round(qe4/2); if(e2>s) e=e2; }
-      if(e<=s) e=s+L.grid; return {pitch:n.pitch, s, e:Math.min(e,cap), vel:n.velocity, ly, grace:n.grace, sp:n.sp, hpS:n.hpS, hpE:n.hpE}; };
+      if(e<=s) e=s+L.grid; return {pitch:n.pitch, s, e:Math.min(e,cap), vel:n.velocity, ly, slur:n.slur, bow:n.bow, grace:n.grace, sp:n.sp, hpS:n.hpS, hpE:n.hpE}; };
     const quant=n=>Object.assign(quant0(n), artOf(n));
     let ns=raw.filter(n=>n.velocity>=L.minVel && (isDrum || (n.end-n.start)>=L.minDur)).map(quant).filter(n=>n.s<cap);
     const med=median(ns.map(n=>n.pitch));
@@ -916,6 +916,27 @@ const Core = (() => {
     const MK=o.marks||{}, HEAD=MK.head||{}, TAIL=MK.tail||{}, REP=MK.re||{};
     const TAILTXT={fine:'!fine!', tocoda:'"^To Coda"', DC:'"^D.C."', DCalFine:'"^D.C. al Fine"', DCalCoda:'"^D.C. al Coda"', DS:'"^D.S."', DSalFine:'"^D.S. al Fine"', DSalCoda:'"^D.S. al Coda"'};
     const ORN={fermata:'!fermata!', tenuto:'!tenuto!', marcato:'!marcato!', trill:'!trill!', mordent:'!mordent!', turn:'!turn!', arpeggio:'!arpeggio!'};
+    const cMap = o.celloMap || null;
+    const celloInfoOf = (p, bar, voice) => {
+      if (!cMap || cMap.voice !== voice || !p || p.rest || p.tiedFrom) return { code: '', bow: '' };
+      const ns = p.notes || [];
+      const codes = [];
+      let bow = '';
+      const collect = hit => {
+        if (!hit) return;
+        if (cMap.showCodes && hit.fullCode && !codes.includes(hit.fullCode)) codes.push(hit.fullCode);
+        if (cMap.showBowMarks && !bow && hit.bowStart !== false && (hit.bow === 'down' || hit.bow === 'up')) bow = hit.bow;
+      };
+      for (const n of ns) {
+        let hit = (n && n.id != null && cMap.byId) ? cMap.byId.get(n.id) : null;
+        if (!hit && cMap.byBarPos && n) hit = cMap.byBarPos.get(`${voice}|${bar}|${Math.round(p.pos || 0)}|${n.pitch}`);
+        collect(hit);
+      }
+      if (!codes.length && !bow && cMap.byBarPos && p.pitches && p.pitches.length) {
+        collect(cMap.byBarPos.get(`${voice}|${bar}|${Math.round(p.pos || 0)}|${p.pitches[0]}`));
+      }
+      return { code: codes.slice(0, 2).join('/'), bow };
+    };
     const barStr=(pieces,bar,isRH,base,map,voice,sub)=>{ const acc={}; let out='';
       const firstP=pieces[0], lastP=pieces[pieces.length-1];
       for(const p of pieces){ const len=lenStr(p.nd??p.d);
@@ -944,7 +965,7 @@ const Core = (() => {
         if(!sub && exprMap.has(p)){ for(const ex of exprMap.get(p)) if(ex.place!=='above') out+='"_'+escQ(ex.text)+'"'; }
         // 第二聲部嘅休止符隱形；但三連音入面嘅要顯示（abcjs 唔接受隱形休止符開頭嘅三連音）
         if(p.rest){ out+=(sub&&!p.tup?'x':'z')+len; if(map && !sub) map.push({s:base+tok0,e:base+out.length,piece:p,voice,bar}); continue; }
-        if(m.accent) out+='!>!'; if(m.stacc) out+='.'; if(m.fingers) out+=m.fingers.map(f=>'!'+f+'!').join('');
+        if(m.accent) out+='!>!'; if(m.stacc) out+='.'; const cInf=!sub?celloInfoOf(p,bar,voice):{code:'',bow:''}; if(cInf.bow) out+=(cInf.bow==='down'?'!downbow!':'!upbow!'); if(cInf.code) out+='"^'+escQ(cInf.code)+'"'; else if(m.fingers) out+=m.fingers.map(f=>'!'+f+'!').join('');
         const ott=show.ottava && p.ott, sh=ott?(p.ott==='up'?-12:12):0;
         if(ott && p._os) out+=p.ott==='up'?'"^8va"':'"_8vb"';
         if(ott && p._oe && !p._os) out+=p.ott==='up'?'"^┐"':'"_┘"';
@@ -993,7 +1014,7 @@ const Core = (() => {
         if(!p.tiedFrom){ const ns=p.notes||[]; for(const n of ns) if(hpB.has(n.id)) out+=hpB.get(n.id)==='>'?'!diminuendo)!':'!crescendo)!';   // 其他樂器都畫漸強 / 漸弱
           for(const n of ns) if(hpA.has(n.id)) out+=hpA.get(n.id)==='>'?'!diminuendo(!':'!crescendo(!'; }
         if(!p.tiedFrom){ const ns=p.notes||[]; const orn=ns.map(n=>n.orn).find(Boolean); if(orn && ORN[orn]) out+=ORN[orn];
-          if(ns.some(n=>n.accent)) out+='!>!'; if(p.only && ns.length && ns.every(n=>n.stacc)) out+='.'; }
+          if(ns.some(n=>n.accent)) out+='!>!'; if(p.only && ns.length && ns.every(n=>n.stacc)) out+='.'; const cInfP=celloInfoOf(p,bar,voice); if(cInfP.bow) out+=(cInfP.bow==='down'?'!downbow!':'!upbow!'); if(cInfP.code) out+='"^'+escQ(cInfP.code)+'"'; }
         let ns;
         if(pt && pt.drum){ const ds=p.pitches.map(m=>DRUM_POS[m]||['c',0]); if(ds.every(d=>d[1])) out+='!style=x!'; ns=[...new Set(ds.map(d=>d[0]))]; }
         else { const grList=!p.tiedFrom && (p.notes||[]).map(n=>n.grace).find(g=>g&&g.length);

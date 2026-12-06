@@ -162,7 +162,7 @@ window.setPureMode=setPureMode;
 window.syncPureFloatDot=syncPureFloatDot;
 function hasOpenOverlay(){
   if(typeof PlayMode!=='undefined' && PlayMode.open) return true;
-  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .pr-cal-modal:not([hidden]), .pr-mcal-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
+  return !!document.querySelector('.modal:not([hidden]), .as-modal:not([hidden]), .co-modal:not([hidden]), .gd-modal:not([hidden]), .mc-modal:not([hidden]), .mv-modal:not([hidden]), .ms-modal:not([hidden]), .pr-cal-modal:not([hidden]), .pr-mcal-modal:not([hidden]), .cg-ref-modal:not([hidden]), .gm-ov:not([hidden]), .stand-ov:not([hidden]), .sp-ov:not([hidden]), .tour-ov:not([hidden])');
 }
 window.hasOpenOverlay=hasOpenOverlay;
 
@@ -671,7 +671,7 @@ function rearrange(keepPos){
 // 撳譜上一粒音（唔係編輯模式）：由嗰度開始播
 function seekToEl(el){ const sc=el&&el.startChar; if(sc==null||!S.abcMap) return; const m=S.abcMap.find(m=>sc<m.e && el.endChar>m.s); if(!m) return;
   const was=S.playing; const q=(m.bar*S.arr.barSteps+m.piece.pos)/4; seekQ(toPlayQ(q)); highlight(toPlayQ(q)); $('fromBar').value=m.bar+1; if(was && !S.playing) play(); }
-function scoreOpts(width){ return {keyChanges:S.keyCh||{}, title:S.title, workSubtitle:S.workSubtitle||'', composer:S.composer||'', subtitle:S.scratch?'':`Lv${S.level} ${Core.LEVELS[S.level].name}`, width, show:S.show, marks:S.marks, barsPerLine:S.layout.bars||0, lineCounts:S.layout.lines}; }
+function scoreOpts(width){ return {keyChanges:S.keyCh||{}, title:S.title, workSubtitle:S.workSubtitle||'', composer:S.composer||'', subtitle:S.scratch?'':`Lv${S.level} ${Core.LEVELS[S.level].name}`, width, show:S.show, marks:S.marks, barsPerLine:S.layout.bars||0, lineCounts:S.layout.lines, celloMap:(window.CelloGuide && CelloGuide.active && (CelloGuide.showCodes || CelloGuide.showBowMarks))?CelloGuide.getScoreCodeMap():null}; }
 // 播放用嘅「攤開」版本：有反覆 / 跳轉就跟播放次序，冇就係原本份譜
 function PV(){ return S.play || S.arr; }
 const playTotalQ=()=>S.play?S.play.totalQ:S.arr.totalQ;
@@ -712,6 +712,7 @@ function drawOttavaLines(root){
     }
   });
   fixFingeringCollisions(root);
+  if(window.CelloGuide && CelloGuide.decorateSvg) CelloGuide.decorateSvg(root);
 }
 // v55 雙聲部指法防重疊引擎：當同一譜行有兩個聲部（如第 3 節左手 V:LH ＋ V:LH2）喺同拍各自標指法時，自動將上聲部指法整齊上移，杜絕數字疊埋一齊！
 function fixFingeringCollisions(root){
@@ -784,6 +785,7 @@ function renderScore(){
   if(window.HubTour) HubTour.onScoreLoaded();
   if(window.GhostHands && GhostHands.onScoreReady) GhostHands.onScoreReady();
   if(window.MemoryStage && MemoryStage.onScoreLoaded) MemoryStage.onScoreLoaded();
+  if(window.CelloGuide && CelloGuide.onScoreRender) CelloGuide.onScoreRender();
 }
 // 逐行調：每行右上角一個細格，打數字 = 呢行放幾多個小節
 function lineBoxes(){
@@ -2295,6 +2297,7 @@ function frame(){
   if(window.Practice && Practice.active) Practice.tick(q);
   if(window.DemoMixer) DemoMixer.tick(q);
   if(window.TunerFlash) TunerFlash.onFrameTick(q);
+  if(window.CelloGuide && CelloGuide.active) CelloGuide.tick(q);
   drawRoll(q);
   if(S.arr){ highlight(q);
     const toT=x=>S.mode==='score'?x*60/S.arr.bpm:(S.mode==='audio' && window.Masterclass && Masterclass.hasAlignMap()?Masterclass.timeOfQ(x):S.an.tOf(x));
@@ -3095,9 +3098,10 @@ function parseMusicXML(text){
             const v=noteDynVal ?? vel;
             const sl=[...el.querySelectorAll('notations slur')].filter(x=>{ const num=x.getAttribute('number')||'1'; if(x.getAttribute('type')==='stop' && graceSlurNums.has(num)){ graceSlurNums.delete(num); return false; } return true; }).map(x=>x.getAttribute('type'));
             const fgRaw=txt(el,'notations technical fingering'); const fgNum=fgRaw&&/^[1-5]$/.test(fgRaw)?+fgRaw:undefined;
+            const bowRaw=q(el,'notations technical down-bow')?'down':(q(el,'notations technical up-bow')?'up':undefined);
             const accRaw=txt(el,':scope > accidental'); const hasCautAcc=!!accRaw && !trans;
             const tup=q(el,'time-modification > actual-notes');
-            const n={midi, sp:(alt===1||alt===-1)&&!trans?alt:undefined, cautAcc:hasCautAcc||undefined, qs:start, qe:start+dur, vel:Math.min(127,v), hasExplicitDyn:noteDynVal!=null, staff, voice, art, orn, ly, finger0:fgNum, tieStop:ties.includes('stop'), tieStart:ties.includes('start'), tup:tup?+tup.textContent:0,
+            const n={midi, sp:(alt===1||alt===-1)&&!trans?alt:undefined, cautAcc:hasCautAcc||undefined, qs:start, qe:start+dur, vel:Math.min(127,v), hasExplicitDyn:noteDynVal!=null, staff, voice, art, orn, bow:bowRaw, ly, finger0:fgNum, tieStop:ties.includes('stop'), tieStart:ties.includes('start'), tup:tup?+tup.textContent:0,
               slur:sl.includes('start')?'start':sl.includes('stop')?'stop':undefined};
             if(pendDyn && !isChord && !n.tieStop){ n.dyn0=pendDyn; pendDyn=null; }
             const gk=staff+':'+voice; if(!isChord && pendGrace[gk] && pendGrace[gk].length){ n.grace=pendGrace[gk]; delete pendGrace[gk]; }
@@ -3266,7 +3270,7 @@ function parseMusicXML(text){
     // 每行譜嘅主聲部 = 嗰行最細嘅聲部號碼；其他聲部（例如長音）係第二聲部
     const prim={}; for(const n of t.notes) prim[n.staff]=Math.min(prim[n.staff]??99, n.voice);
     const ns=t.notes.map(n=>{ const sec0=toSec(n.qs), sec1=toSec(n.qe), len=sec1-sec0;
-      return {pitch:n.midi, start:sec0, end:n.art.stacc?sec0+Math.min(len*0.35,0.18):sec1, velocity:n.vel, art:n.art, slur:n.slur, dyn0:n.dyn0, ly:n.ly, orn:n.orn, grace:n.grace, finger0:n.finger0, sp:n.sp, cautAcc:n.cautAcc, hpS:n.hpS, hpE:n.hpE,
+      return {pitch:n.midi, start:sec0, end:n.art.stacc?sec0+Math.min(len*0.35,0.18):sec1, velocity:n.vel, art:n.art, slur:n.slur, bow:n.bow, dyn0:n.dyn0, ly:n.ly, orn:n.orn, grace:n.grace, finger0:n.finger0, sp:n.sp, cautAcc:n.cautAcc, hpS:n.hpS, hpE:n.hpE,
         qs:n.qs+pick, qe:n.qe+pick, v2:isPiano && t.staves>=2 && n.voice!==prim[n.staff] ? true : undefined,
         hand:isPiano?(t.staves>=2?(n.staff===1?'r':'l'):(n.midi>=60?'r':'l')):undefined}; });
     return {name:isPiano?'Piano':t.name, zh:isPiano?'鋼琴':(t.drum?(trackZh(t.name,0)||'爵士鼓'):trackZh(t.name,t.program)), program:t.drum?0:t.program, drum:!!t.drum, notes:ns.sort((a,b)=>a.start-b.start), role:isPiano?'piano':'staff', vol:isPiano?undefined:(t.vol??(t.drum?-6:undefined)), inst:t.inst, hiddenStaff:t.hidden, volPct:t.volPct};
@@ -5629,6 +5633,7 @@ const PartsUI=(()=>{
   $('ptPiano').onchange=()=>{ Ed.snap(); S.arr.showPiano=$('ptPiano').checked; Ed.clearSel(); Ed.changed(); };
   $('ptClose').onclick=()=>{ $('ptDlg').hidden=true; };
   $('btnParts').onclick=open;
+  if($('btnCelloGuide')) $('btnCelloGuide').onclick=()=>{ if(window.CelloGuide) CelloGuide.toggle(); };
   return {open, draw};
 })();
 
