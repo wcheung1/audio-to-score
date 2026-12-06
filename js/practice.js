@@ -3452,7 +3452,7 @@ window.Practice = (() => {
       return true;
     }
 
-    const clickQ = (m.piece.tiedFrom && m.piece.notes && m.piece.notes.length) ? (m.piece.notes[0].s / 4) : ((m.bar * S.arr.barSteps + m.piece.pos) / 4);
+    const clickQ = (m.piece.tiedFrom && m.piece.notes && m.piece.notes.length) ? (m.piece.notes[0].s / 4) : (((Core.barStart ? Core.barStart(S.arr, m.bar) : m.bar * S.arr.barSteps) + m.piece.pos) / 4);
     if (st.running && st.passEvents.length > 0) st.passSkips++;
     if (st.mode === 'wait') {
       if (st.loopOn && (bar1 < st.loopA || bar1 > st.loopB)) {

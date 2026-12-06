@@ -622,30 +622,85 @@ const Core = (() => {
     layoutBars(arr);
     return arr;
   }
+  /* ---------- v96 變拍號小節邊界輔助（100% 向下相容單一拍號樂譜） ---------- */
+  function barLen(arr, b){
+    if(arr && arr.barLens && b>=0 && b<arr.barLens.length && arr.barLens[b]>0) return arr.barLens[b];
+    return (arr && arr.barSteps) || ((arr && arr.B ? arr.B : 4)*4);
+  }
+  function barStart(arr, b){
+    if(arr && arr.barOffs && b>=0 && b<arr.barOffs.length) return arr.barOffs[b];
+    const bs=(arr && arr.barSteps) || ((arr && arr.B ? arr.B : 4)*4);
+    return b*bs;
+  }
+  function totalStepsOf(arr){
+    if(arr && arr.barOffs && arr.totalBars<arr.barOffs.length) return arr.barOffs[arr.totalBars];
+    return (arr.totalBars||1)*((arr.barSteps)||((arr.B||4)*4));
+  }
+  function barOfStep(arr, s){
+    if(arr && arr.barOffs && arr.barLens && arr.barLens.length){
+      const n=arr.totalBars||arr.barLens.length;
+      let lo=0, hi=n-1, hit=0;
+      while(lo<=hi){ const mid=(lo+hi)>>1; if(arr.barOffs[mid]<=s+1e-6){ hit=mid; lo=mid+1; } else hi=mid-1; }
+      const b0=arr.barOffs[hit]||0, len=arr.barLens[hit]||arr.barSteps||16;
+      return {bar:hit, b0, pos:s-b0, len};
+    }
+    const bs=(arr && arr.barSteps) || ((arr && arr.B ? arr.B : 4)*4);
+    const bar=Math.max(0, Math.floor(s/bs+1e-6));
+    return {bar, b0:bar*bs, pos:s-bar*bs, len:bs};
+  }
+  function makeBarOffsets(barLens, totalBars, fallbackSteps){
+    if(!barLens || !barLens.length) return null;
+    const lens=[], offs=[0];
+    let lastL=fallbackSteps||16;
+    for(let i=0;i<totalBars;i++){
+      const L=(i<barLens.length && barLens[i]>0)?barLens[i]:lastL;
+      lens.push(L); lastL=L; offs.push(offs[offs.length-1]+L);
+    }
+    return {lens, offs};
+  }
   let NOTE_ID=0;
-  // 由音符清單重新排小節（編輯之後都用呢個）
+  // 由音符清單重新排小節（編輯之後都用呢個；v96 支援中途轉拍號 barLens 與原譜顯式 8va）
   function layoutBars(arr, keepBars){
     const barSteps=arr.barSteps=arr.B*4;
-    if(!keepBars){ let maxE=1; for(const n of arr.rh.concat(arr.lh,...(arr.parts||[]).map(p=>p.notes))) if(n.e>maxE) maxE=n.e;
-      arr.totalBars=Math.max(arr.minBars||1,Math.ceil(maxE/barSteps)); }
-    const totalBars=arr.totalBars; arr.totalQ=totalBars*arr.B;
-    // 每隻手最多兩個聲部（例如上面旋律、下面長音）：第二聲部符尾向下，喺同一行五線譜
+    if(arr.barLens && arr.barLens.length){
+      if(!keepBars){
+        let maxE=1; for(const n of arr.rh.concat(arr.lh,...(arr.parts||[]).map(p=>p.notes))) if(n.e>maxE) maxE=n.e;
+        let tot=0, nb=0;
+        const lastL=arr.barLens[arr.barLens.length-1]||barSteps;
+        while(tot<maxE-1e-6 || nb<Math.max(arr.minBars||1, arr.barLens.length)){
+          tot+=(nb<arr.barLens.length?arr.barLens[nb]:lastL); nb++;
+        }
+        arr.totalBars=nb;
+      }
+      const bm=makeBarOffsets(arr.barLens, arr.totalBars, barSteps);
+      arr.barLens=bm.lens; arr.barOffs=bm.offs;
+      arr.totalQ=bm.offs[arr.totalBars]/4;
+    } else {
+      delete arr.barOffs;
+      if(!keepBars){ let maxE=1; for(const n of arr.rh.concat(arr.lh,...(arr.parts||[]).map(p=>p.notes))) if(n.e>maxE) maxE=n.e;
+        arr.totalBars=Math.max(arr.minBars||1,Math.ceil(maxE/barSteps)); }
+      arr.totalQ=arr.totalBars*arr.B;
+    }
+    const totalBars=arr.totalBars, bLens=arr.barLens||null;
     const v1=l=>l.filter(n=>!n.v2), v2=l=>l.filter(n=>n.v2);
-    arr.rhBars=buildVoice(v1(arr.rh), barSteps, totalBars); arr.lhBars=buildVoice(v1(arr.lh), barSteps, totalBars);
-    arr.rh2Bars=arr.rh.some(n=>n.v2)?buildVoice(v2(arr.rh), barSteps, totalBars):null;
-    arr.lh2Bars=arr.lh.some(n=>n.v2)?buildVoice(v2(arr.lh), barSteps, totalBars):null;
-    markOttava(arr.rhBars,'up'); markOttava(arr.lhBars,'down');
-    if(arr.rh2Bars) markOttava(arr.rh2Bars,'up'); if(arr.lh2Bars) markOttava(arr.lh2Bars,'down');
-    // 只喺和弦改變時顯示和弦名
+    arr.rhBars=buildVoice(v1(arr.rh), barSteps, totalBars, bLens); arr.lhBars=buildVoice(v1(arr.lh), barSteps, totalBars, bLens);
+    arr.rh2Bars=arr.rh.some(n=>n.v2)?buildVoice(v2(arr.rh), barSteps, totalBars, bLens):null;
+    arr.lh2Bars=arr.lh.some(n=>n.v2)?buildVoice(v2(arr.lh), barSteps, totalBars, bLens):null;
+    const ottAll=arr.ottavas||[];
+    const rhOtt=ottAll.filter(o=>(o.staff||1)===1 && o.dir==='up');
+    const lhOtt=ottAll.filter(o=>(o.staff||1)===2 && o.dir==='down');
+    markOttava(arr.rhBars,'up',rhOtt,arr); markOttava(arr.lhBars,'down',lhOtt,arr);
+    if(arr.rh2Bars) markOttava(arr.rh2Bars,'up',rhOtt,arr); if(arr.lh2Bars) markOttava(arr.lh2Bars,'down',lhOtt,arr);
     let last=null; const chordMarks=(arr.chords||[]).map(list=>list.map(c=>{ if(!c) return null; const show=c.name!==last; last=c.name; return show?c:null; }));
     for(let b=0;b<totalBars;b++) for(const c of chordMarks[b]||[]){ if(!c) continue; const bars=arr.rhBars[b]; const p=bars.find(x=>x.pos===c.step && !x.tiedFrom) || (c.step===0?bars[0]:null)
-      || bars.find(x=>x.pos<=c.step && c.step<x.pos+x.d) || bars.find(x=>x.pos>c.step); if(p) p.sym=c; } // 和弦唔喺音符開頭（例如錄音分析出嚟）都要顯示
-    for(const pt of (arr.parts||[])) pt.bars=buildVoice(pt.notes, barSteps, totalBars);
+      || bars.find(x=>x.pos<=c.step && c.step<x.pos+x.d) || bars.find(x=>x.pos>c.step); if(p) p.sym=c; }
+    for(const pt of (arr.parts||[])) pt.bars=buildVoice(pt.notes, barSteps, totalBars, bLens);
     return arr;
   }
   // 改拍號：音符位置唔變，重新分小節；和弦同力度跟住搬
   function rebar(arr, B){
-    const old=arr.barSteps; const dynAt=[]; (arr.dyn||[]).forEach((d,b)=>{ if(d) dynAt.push([b*old,d]); });
+    const old=arr.barSteps; const dynAt=[]; (arr.dyn||[]).forEach((d,b)=>{ if(d) dynAt.push([barStart(arr,b),d]); });
+    delete arr.timeChanges; delete arr.barLens; delete arr.barOffs;
     if(arr.minBars) arr.minBars=Math.ceil(arr.minBars*old/(B*4));
     arr.B=B; arr.barSteps=B*4; delete arr.meter; let maxE=1; for(const n of arr.rh.concat(arr.lh,...(arr.parts||[]).map(p=>p.notes))) if(n.e>maxE) maxE=n.e;
     arr.totalBars=Math.max(arr.minBars||1,Math.ceil(maxE/arr.barSteps));
@@ -707,8 +762,16 @@ const Core = (() => {
     while(len>0){ for(const d of [16,12,8,6,4,3,2,1]){ if(d<=len && d<=barSteps && aligned(pos,d,barSteps)){ out.push(d); pos+=d; len-=d; break; } } }
     return out;
   }
-  function buildVoice(notes, barSteps, totalBars){
-    const end=totalBars*barSteps; const events=[]; let cur=0;
+  function buildVoice(notes, barSteps, totalBars, barLens){
+    const bm=makeBarOffsets(barLens, totalBars, barSteps);
+    const end=bm?bm.offs[totalBars]:totalBars*barSteps;
+    const barInfoAt=x=>{
+      if(!bm){ const bar=Math.min(totalBars-1, Math.max(0, Math.floor(x/barSteps+EPS))); return {bar, b0:bar*barSteps, bLen:barSteps}; }
+      let lo=0, hi=totalBars-1, hit=0;
+      while(lo<=hi){ const mid=(lo+hi)>>1; if(bm.offs[mid]<=x+EPS){ hit=mid; lo=mid+1; } else hi=mid-1; }
+      return {bar:hit, b0:bm.offs[hit], bLen:bm.lens[hit]};
+    };
+    const events=[]; let cur=0;
     const groups=groupByStart(notes);
     groups.forEach(([s,g],i)=>{
       if(s<cur) return;
@@ -719,27 +782,27 @@ const Core = (() => {
       events.push({s,d:e-s,pitches:[...new Set(g.map(n=>n.pitch))].sort((a,b)=>a-b),notes:g}); cur=e;
     });
     if(cur<end) events.push({s:cur,d:end-cur,rest:true});
-    const W=tupletWindows(events, barSteps);
+    const W=tupletWindows(events, barSteps, bm);
     const bars=Array.from({length:totalBars},()=>[]);
     for(const ev of events){
       const pieces=[]; let s=ev.s; const evEnd=ev.s+ev.d;
       while(s<evEnd-EPS){
-        const bar=Math.floor(s/barSteps+EPS), b0=bar*barSteps, w=W.find(w=>w.start<=s+EPS && s<w.start+w.len-EPS);
-        if(w){ // 三連音入面：按「格」計，每格嘅記譜時值 = slotN
-          const segEnd=Math.min(evEnd, w.start+w.len); let k=Math.round((segEnd-s)/w.unit);
+        const bi=barInfoAt(s), bar=bi.bar, b0=bi.b0, bLen=bi.bLen;
+        const w=W.find(w=>w.start<=s+EPS && s<w.start+w.len-EPS);
+        if(w){
+          const segEnd=Math.min(evEnd, w.start+w.len, b0+bLen); let k=Math.round((segEnd-s)/w.unit);
           while(k>0){ const take=w.unit===0.5?[6,4,3,2,1].find(x=>x<=k):w.slotN===1?[4,3,2,1].find(x=>x<=k):Math.min(k,2); const nd=take*w.slotN;
             pieces.push({bar,pos:s-b0,d:take*w.unit,nd,tup:w,rest:!!ev.rest,pitches:ev.pitches,notes:ev.notes}); s+=take*w.unit; k-=take; }
           s=segEnd; continue;
         }
         const nextW=W.filter(w=>w.start>s+EPS).reduce((m,w)=>Math.min(m,w.start),Infinity);
-        const segEnd=Math.min(evEnd, b0+barSteps, nextW), pos=Math.round(s-b0), take=Math.round(segEnd-s);
-        let p=pos; for(const d of splitDur(pos,take,barSteps,ev.rest)){ pieces.push({bar,pos:p,d,rest:!!ev.rest,pitches:ev.pitches,notes:ev.notes}); p+=d; }
+        const segEnd=Math.min(evEnd, b0+bLen, nextW), pos=Math.round(s-b0), take=Math.round(segEnd-s);
+        let p=pos; for(const d of splitDur(pos,take,bLen,ev.rest)){ pieces.push({bar,pos:p,d,rest:!!ev.rest,pitches:ev.pitches,notes:ev.notes}); p+=d; }
         s=segEnd;
       }
-      pieces.forEach((p,i)=>{ if(!p.rest){ p.tie=i<pieces.length-1; p.tiedFrom=i>0; p.only=pieces.length===1; } bars[p.bar].push(p); });
+      pieces.forEach((p,i)=>{ if(!p.rest){ p.tie=i<pieces.length-1; p.tiedFrom=i>0; p.only=pieces.length===1; } if(bars[p.bar]) bars[p.bar].push(p); });
     }
-    // 每組三連音：第一個片段記低有幾多個片段（ABC 嘅 (3:2:n 要用）
-    for(const w of W){ if(w.p===1){ bars.flat().forEach(p=>{ if(p.tup===w) delete p.tup; }); continue; }   // 三十二分音符：唔使連音記號
+    for(const w of W){ if(w.p===1){ bars.flat().forEach(p=>{ if(p.tup===w) delete p.tup; }); continue; }
       const ps=bars.flat().filter(p=>p.tup===w); if(ps.length){ ps[0].tupN=ps.length; ps[ps.length-1].tupEnd=true; } }
     return bars;
   }
@@ -748,16 +811,22 @@ const Core = (() => {
   // 一拍入面係 2/3 嘅倍數 → 六連十六分音符；半小節（8 格）入面係 8/3 嘅倍數 → 三連四分音符；
   // 一拍入面係 1/2 嘅倍數 → 三十二分音符（唔係連音，p=q=1）。其他奇怪位置就貼返最近嘅十六分音符。
   const EPS=1e-6, isInt=x=>Math.abs(x-Math.round(x))<1e-6;
-  function tupletWindows(events, barSteps){
+  function tupletWindows(events, barSteps, bm){
     const W=[];
+    const bInfo=x=>{
+      if(!bm){ const bar=Math.floor(x/barSteps); return {b0:bar*barSteps, bLen:barSteps}; }
+      let lo=0, hi=bm.lens.length-1, hit=0;
+      while(lo<=hi){ const mid=(lo+hi)>>1; if(bm.offs[mid]<=x+EPS){ hit=mid; lo=mid+1; } else hi=mid-1; }
+      return {b0:bm.offs[hit], bLen:bm.lens[hit]};
+    };
     for(let pass=0; pass<2; pass++){
       const bounds=[...new Set(events.flatMap(ev=>[ev.s, ev.s+ev.d]).map(x=>Math.round(x*6)/6))].sort((a,b)=>a-b);
       const odd=bounds.filter(x=>!isInt(x)); if(!odd.length) return W;
       const inside=(a,len)=>bounds.filter(y=>y>a+EPS && y<a+len-EPS);
       const multOf=(a,len,u)=>inside(a,len).every(y=>isInt((y-a)/u));
       const covered=x=>W.some(w=>w.start<x && x<w.start+w.len);
-      for(const x of odd){ if(covered(x)) continue; const bar=Math.floor(x/barSteps), b0=bar*barSteps, rel=x-b0;
-        const free=(a,len)=>a-b0+len<=barSteps && !W.some(w=>w.start<a+len-EPS && w.start+w.len>a+EPS);
+      for(const x of odd){ if(covered(x)) continue; const bi=bInfo(x), b0=bi.b0, bLen=bi.bLen, rel=x-b0;
+        const free=(a,len)=>a-b0+len<=bLen && !W.some(w=>w.start<a+len-EPS && w.start+w.len>a+EPS);
         const A8=b0+Math.floor(rel/8)*8, A4=b0+Math.floor(rel/4)*4, A2=b0+Math.floor(rel/2)*2;
         if(free(A8,8) && multOf(A8,8,8/3)) W.push({start:A8,len:8,unit:8/3,slotN:4,p:3,q:2});
         else if(free(A4,4) && multOf(A4,4,4/3)) W.push({start:A4,len:4,unit:4/3,slotN:2,p:3,q:2});
@@ -801,18 +870,33 @@ const Core = (() => {
         if(fs.length){ m.fingers=fs; m.fingerMap=fMap; }
       }
     }
-    if(!isRH && show.pedal && arr.pedal.length){ const a=bar*arr.barSteps+p.pos, b=a+p.d;
+    if(!isRH && show.pedal && arr.pedal.length){ const a=barStart(arr,bar)+p.pos, b=a+p.d;
       if(arr.pedal.some(x=>x.up>=a && x.up<b)) m.pedUp=true; if(arr.pedal.some(x=>x.down>=a && x.down<b)) m.pedDown=true; }
     return m;
   }
 
   /* ---------- 8va / 8vb：好高（或好低）嘅一段音寫低（高）一個八度，免得加線疊到好高 ---------- */
-  function markOttava(bars, dir){
+  function markOttava(bars, dir, explicitSpans, arr){
     const flat=bars.flat(); const isNote=p=>!p.rest && p.pitches && p.pitches.length;
-    const cand=p=> dir==='up' ? Math.min(...p.pitches)>=77 : Math.max(...p.pitches)<=43;   // 成段都喺 F5 以上 / G2 以下
-    const deep=p=> dir==='up' ? Math.max(...p.pitches)>=88 : Math.min(...p.pitches)<=31;   // 有 E6 以上 / G1 以下（加線三條或以上）先用
     for(const p of flat){ delete p.ott; delete p.ottS; delete p.ottE; }
-    // 連音線連住嘅音要一齊處理（唔可以一半寫高一半寫低）
+    if(explicitSpans && explicitSpans.length && arr){
+      for(const sp of explicitSpans){
+        const hit=[];
+        for(const p of flat){
+          if(!isNote(p)) continue;
+          const absS=barStart(arr, p.bar)+p.pos;
+          if(absS>=sp.s0-0.12 && absS<sp.s1-0.04) hit.push(p);
+        }
+        if(hit.length){
+          hit.forEach(p=>p.ott=dir);
+          hit[0].ottS=true;
+          hit[hit.length-1].ottE=true;
+        }
+      }
+      return;
+    }
+    const cand=p=> dir==='up' ? Math.min(...p.pitches)>=77 : Math.max(...p.pitches)<=43;
+    const deep=p=> dir==='up' ? Math.max(...p.pitches)>=88 : Math.min(...p.pitches)<=31;
     const ok=new Map(); let chain=[];
     const flush=()=>{ const all=chain.every(cand); chain.forEach(p=>ok.set(p,all)); chain=[]; };
     for(const p of flat){ if(!isNote(p)) continue; chain.push(p); if(!p.tie) flush(); } flush();
@@ -891,7 +975,7 @@ const Core = (() => {
     // 支援完整小節／單音＋休止漸強漸弱（如第 4、10、18 小節）：將 hairpinSpans 映射到 RH 對應起訖片段（含休止符）
     const spanA=new Map(), spanB=new Map();
     if((arr.hairpinSpans||[]).length && arr.rhBars){
-      const allP=[]; arr.rhBars.forEach((ps,bi)=>{ for(const p of ps) allP.push({p, s:bi*arr.barSteps+p.pos, e:bi*arr.barSteps+p.pos+p.d}); });
+      const allP=[]; arr.rhBars.forEach((ps,bi)=>{ const b0=barStart(arr,bi); for(const p of ps) allP.push({p, s:b0+p.pos, e:b0+p.pos+p.d}); });
       for(const sp of arr.hairpinSpans){
         const p0=allP.find(x=>x.s>=sp.s0-0.1 && x.s<sp.s1+0.1); if(!p0) continue;
         let p1=allP.filter(x=>x.s>=p0.s && x.s<sp.s1-0.05).pop();
@@ -904,7 +988,7 @@ const Core = (() => {
     if(show.expr && (arr.exprs||[]).length){
       for(const [stfNum, barsList] of [[1, arr.rhBars], [2, arr.lhBars]]){
         if(!barsList) continue;
-        const allP=[]; barsList.forEach((ps,bi)=>{ for(const p of ps) allP.push({p, s:bi*arr.barSteps+p.pos, e:bi*arr.barSteps+p.pos+p.d}); });
+        const allP=[]; barsList.forEach((ps,bi)=>{ const b0=barStart(arr,bi); for(const p of ps) allP.push({p, s:b0+p.pos, e:b0+p.pos+p.d}); });
         for(const ex of arr.exprs){
           if((ex.staff||1)!==stfNum || !ex.text) continue;
           const hit=allP.find(x=>Math.abs(x.s-ex.s)<0.5) || allP.find(x=>x.s>=ex.s-0.1) || allP[allP.length-1];
@@ -937,10 +1021,19 @@ const Core = (() => {
       }
       return { code: codes.slice(0, 2).join('/'), bow };
     };
-    const barStr=(pieces,bar,isRH,base,map,voice,sub)=>{ const acc={}; let out='';
+    const TC=arr.timeChanges||{}, MC=arr.midClefs||{};
+    const barStr=(pieces,bar,isRH,base,map,voice,sub,clefSt)=>{ const acc={}; let out='';
       const firstP=pieces[0], lastP=pieces[pieces.length-1];
+      const barMcs=(!sub && MC[voice] && MC[voice][bar]) ? MC[voice][bar] : null;
+      let mcPtr=0;
       for(const p of pieces){ const len=lenStr(p.nd??p.d);
         if(p.pos%4===0 && out) out+=' ';
+        if(barMcs && clefSt){
+          while(mcPtr<barMcs.length && barMcs[mcPtr].pos<=p.pos+0.05){
+            const ncf=barMcs[mcPtr++].clef;
+            if(ncf && ncf!==clefSt.cur){ out+=`[K:clef=${ncf}] `; clefSt.cur=ncf; }
+          }
+        }
         const tok0=out.length;
         if(p.tupN) out+=`(${p.tup.p}:${p.tup.q}:${p.tupN}`;
         if(!p.rest && !p.tiedFrom && (p.notes||[]).some(n=>slurA.has(n.id))) out+='(';
@@ -984,7 +1077,10 @@ const Core = (() => {
         p._os = p.ottS || !prev || !sameRun(prev,p,ln,bars); p._oe = p.ottE || !next || !sameRun(p,next,ln,bars); }); };
     const sameRun=(a,b,ln,bars)=>{ const seq=ln.flatMap(i=>bars[i]); const ia=seq.indexOf(a), ib=seq.indexOf(b);
       for(let k=ia+1;k<ib;k++){ const q=seq[k]; if(!q.rest && !q.ott) return false; } return !a.ottE; };
-    const lines=lineBreaks(arr, o.width||900, o.barsPerLine||0, o.lineCounts, new Set([...kcBars, ...clefChanges(arr)]), o.hide); o.lines=lines;
+    const tcBars=Object.keys(TC).map(Number).filter(b=>b>0 && b<arr.totalBars);
+    const hasExplicitLines=!!(o.lineCounts && Object.keys(o.lineCounts).length);
+    const forcedBreaks=hasExplicitLines ? new Set(kcBars) : new Set([...kcBars, ...tcBars, ...clefChanges(arr)]);
+    const lines=lineBreaks(arr, o.width||900, o.barsPerLine||0, o.lineCounts, forcedBreaks, o.hide); o.lines=lines;
     const esc=s=>String(s||'').replace(/[\r\n%]/g,' ');
     let abc=`X:1\nT:${esc(o.title||'未命名')}\n`;
     if(o.workSubtitle) abc+=`T:${esc(o.workSubtitle)}\n`;
@@ -1032,13 +1128,24 @@ const Core = (() => {
     lines.forEach((ln,li)=>{
       const end=' '+lineEnd(ln[ln.length-1])+'\n';
       const sep=k=>{ const b=ln[k-1], t=mid(b); return ' '+(t==='|:'&&REP[b]?':|:':t)+(VT[ln[k]]?vtag(ln[k]):' '); };
-      parts.forEach((pt,i)=>{ const vid='P'+arr.parts.indexOf(pt); abc+=(pt.drum?`[V:P${i}] `:vTag('P'+i,vid,ln[0]))+keyTag(ln[0],vid)+lineStart(ln[0]); ln.forEach((b,k)=>{ if(k) abc+=sep(k); setKey(b); abc+=partBar(pt.bars[b]||[], b, abc.length, vid, pt); }); abc+=end;
+      const timeTag=b=>(TC[b] && b>0)?`[M:${TC[b].beats}/${TC[b].beatType}] `:'';
+      parts.forEach((pt,i)=>{ const vid='P'+arr.parts.indexOf(pt); abc+=(pt.drum?`[V:P${i}] `:vTag('P'+i,vid,ln[0]))+keyTag(ln[0],vid)+lineStart(ln[0]); ln.forEach((b,k)=>{ if(k) abc+=sep(k); setKey(b); abc+=timeTag(b)+partBar(pt.bars[b]||[], b, abc.length, vid, pt); }); abc+=end;
         if(!pt.drum) abc+=lyLines(ln.map(b=>pt.bars[b]||[])); });
       if(!noPiano) for(const [v,bars] of [['RH',arr.rhBars],['RH2',arr.rh2Bars],['LH',arr.lhBars],['LH2',arr.lh2Bars]]){
-        if(!bars || (v[0]==='R'?!showRH:!showLH)) continue; const sub=v.endsWith('2');
+        if(!bars || (v[0]==='R'?!showRH:!showLH)) continue; const sub=v.endsWith('2'); const baseV=v.slice(0,2);
         lineMarks(bars,ln);
-        abc+=vTag(v,v.slice(0,2),ln[0])+(sub?'':keyTag(ln[0],v))+lineStart(ln[0]);   // 同一行譜嘅第二聲部唔可以再寫轉調（abcjs 會死）
-        ln.forEach((i,k)=>{ if(k) abc+=sep(k); setKey(i); abc+=barStr(bars[i],i,v[0]==='R',abc.length,o.map,v.slice(0,2),sub); });
+        const clefSt={cur:clefAt(arr,baseV,ln[0])};
+        abc+=vTag(v,baseV,ln[0])+(sub?'':keyTag(ln[0],baseV))+lineStart(ln[0]);
+        ln.forEach((i,k)=>{
+          if(k) abc+=sep(k);
+          setKey(i);
+          if(TC[i] && i>0) abc+=timeTag(i);
+          if(k && !sub){
+            const barCf=clefAt(arr,baseV,i);
+            if(barCf && barCf!==clefSt.cur){ abc+=`[K:clef=${barCf}] `; clefSt.cur=barCf; }
+          }
+          abc+=barStr(bars[i],i,v[0]==='R',abc.length,o.map,baseV,sub,clefSt);
+        });
         abc+=end;
         if(!sub) abc+=lyLines(ln.map(i=>bars[i]||[]));
       }
@@ -1091,7 +1198,7 @@ const Core = (() => {
     const hpA=new Map((arr.hairpins||[]).map(x=>[x.a,x.t])), hpB=new Map((arr.hairpins||[]).map(x=>[x.b,x.t]));
     const spXmlA=new Map(), spXmlB=new Map();
     if((arr.hairpinSpans||[]).length && arr.rhBars){
-      const allP=[]; arr.rhBars.forEach((ps,bi)=>{ for(const p of ps) allP.push({p, s:bi*arr.barSteps+p.pos}); });
+      const allP=[]; arr.rhBars.forEach((ps,bi)=>{ const b0=barStart(arr,bi); for(const p of ps) allP.push({p, s:b0+p.pos}); });
       for(const sp of arr.hairpinSpans){
         const p0=allP.find(x=>x.s>=sp.s0-0.1 && x.s<sp.s1+0.1); if(!p0) continue;
         let p1=allP.filter(x=>x.s>=p0.s && x.s<sp.s1-0.05).pop();
@@ -1113,7 +1220,7 @@ const Core = (() => {
     if((arr.exprs||[]).length){
       for(const [stfNum, barsList] of [[1, arr.rhBars], [2, arr.lhBars]]){
         if(!barsList) continue;
-        const allP=[]; barsList.forEach((ps,bi)=>{ for(const p of ps) allP.push({p, s:bi*arr.barSteps+p.pos}); });
+        const allP=[]; barsList.forEach((ps,bi)=>{ const b0=barStart(arr,bi); for(const p of ps) allP.push({p, s:b0+p.pos}); });
         for(const ex of arr.exprs){
           if((ex.staff||1)!==stfNum || !ex.text) continue;
           const hit=allP.find(x=>Math.abs(x.s-ex.s)<0.5) || allP.find(x=>x.s>=ex.s-0.1) || allP[allP.length-1];
@@ -1137,7 +1244,7 @@ const Core = (() => {
       if(ott && p.ottS) pre+=dir(`<octave-shift type="${p.ott==='up'?'down':'up'}" size="8"/>`,staff,p.ott==='up'?'above':'below');
       if(ott && p.ottE) post=dir('<octave-shift type="stop" size="8"/>',staff,p.ott==='up'?'above':'below');
       const hide=sub?' print-object="no"':'';
-      if(p.rest){ if(p.pos===0 && p.d===arr.barSteps) return pre+`<note${hide}><rest measure="yes"/><duration>${DV(p.d)}</duration><voice>${voice}</voice><staff>${staff}</staff></note>`;
+      if(p.rest){ if(p.pos===0 && p.d===barLen(arr,bar)) return pre+`<note${hide}><rest measure="yes"/><duration>${DV(p.d)}</duration><voice>${voice}</voice><staff>${staff}</staff></note>`;
         const tn=tupN(p); return pre+`<note${hide}><rest/><duration>${DV(p.d)}</duration><voice>${voice}</voice><type>${type}</type>${dot?'<dot/>':''}${tm(p)}<staff>${staff}</staff>${tn?`<notations>${tn}</notations>`:''}</note>`; }
       const grList=!p.tiedFrom && (p.notes||[]).map(n=>n.grace).find(g=>g&&g.length);
       const grXml=grList?grList.map(g=>{ const gs=spellPitch(g.pitch,f,PREF,g.sp); const gnt=g.finger?`<notations><technical><fingering>${g.finger}</fingering></technical></notations>`:''; return `<note><grace${g.slash!==false?' slash="yes"':''}/><pitch><step>${gs.step}</step>${gs.alter?`<alter>${gs.alter}</alter>`:''}<octave>${gs.octave}</octave></pitch><voice>${voice}</voice><type>eighth</type><staff>${staff}</staff>${gnt}</note>`; }).join(''):'';
@@ -1156,7 +1263,8 @@ const Core = (() => {
     };
     const clefXml=(c,num)=>`<clef${num?` number="${num}"`:''}>${c==='bass'?'<sign>F</sign><line>4</line>':c==='alto'?'<sign>C</sign><line>3</line>':c==='tenor'?'<sign>C</sign><line>4</line>':c==='perc'?'<sign>percussion</sign>':'<sign>G</sign><line>2</line>'+(c==='treble-8'?'<clef-octave-change>-1</clef-octave-change>':'')}</clef>`;
     const clefCh=(v,m,num)=>m>0 && ((arr.clefs||{})[v]||{})[m]!=null && clefAt(arr,v,m)!==clefAt(arr,v,m-1) ? clefXml(clefAt(arr,v,m),num) : '';
-    const timeEl=()=>arr.meter?`<time><beats>${arr.meter.beats}</beats><beat-type>${arr.meter.beatType}</beat-type></time>`:`<time><beats>${arr.B}</beats><beat-type>4</beat-type></time>`;
+    const TCX=arr.timeChanges||{}, MCX=arr.midClefs||{};
+    const timeEl=m=>{ if(m>0 && TCX[m]) return `<time><beats>${TCX[m].beats}</beats><beat-type>${TCX[m].beatType}</beat-type></time>`; return arr.meter?`<time><beats>${arr.meter.beats}</beats><beat-type>${arr.meter.beatType}</beat-type></time>`:`<time><beats>${arr.B}</beats><beat-type>4</beat-type></time>`; };
     const parts=(arr.parts||[]);   // 包含爵士鼓在內嘅所有分部都寫入 MusicXML（MuseScore 同本網頁開到完整總譜）
     const DRUM_XML={35:['F',4,'','Acoustic Bass Drum'],36:['F',4,'','Bass Drum'],37:['C',5,'x','Side Stick'],38:['C',5,'','Acoustic Snare'],40:['C',5,'','Electric Snare'],
       41:['A',4,'','Low Floor Tom'],42:['G',5,'x','Closed Hi-Hat'],43:['G',4,'','High Floor Tom'],44:['D',4,'x','Pedal Hi-Hat'],45:['D',5,'','Low Tom'],
@@ -1182,7 +1290,7 @@ const Core = (() => {
     const compXml=o.composer?`<creator type="composer">${esc(o.composer)}</creator>`:'';
     let x=`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="3.1"><work><work-title>${esc(o.title||'未命名')}</work-title></work>${movXml}<identification>${compXml}<encoding><software>Music Editor v54</software></encoding><miscellaneous><miscellaneous-field name="music-editor-settings">${esc(JSON.stringify(ME))}</miscellaneous-field></miscellaneous></identification><part-list>${plist}${noPianoX?'':'<score-part id="P1"><part-name>Piano</part-name><score-instrument id="P1-I1"><instrument-name>Acoustic Grand Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program><volume>'+volPct(pDb)+'</volume></midi-instrument></score-part>'}</part-list>\n`;
     const plain=(p,staff,isDrum)=>{ const [type,dot]=TYPE[p.nd??p.d]||['16th',0]; const tn=tupN(p);
-      if(p.rest) return p.pos===0 && p.d===arr.barSteps ? `<note><rest measure="yes"/><duration>${DV(p.d)}</duration><voice>1</voice></note>` : `<note><rest/><duration>${DV(p.d)}</duration><voice>1</voice><type>${type}</type>${dot?'<dot/>':''}${tm(p)}${tn?`<notations>${tn}</notations>`:''}</note>`;
+      if(p.rest) return p.pos===0 && p.d===barLen(arr,p.bar) ? `<note><rest measure="yes"/><duration>${DV(p.d)}</duration><voice>1</voice></note>` : `<note><rest/><duration>${DV(p.d)}</duration><voice>1</voice><type>${type}</type>${dot?'<dot/>':''}${tm(p)}${tn?`<notations>${tn}</notations>`:''}</note>`;
       const wpre=wedge(p,0); const ns0=p.notes||[], st0=!p.tiedFrom && p.only && ns0.length && ns0.every(n=>n.stacc), ac0=!p.tiedFrom && ns0.some(n=>n.accent);
       const artX=(st0||ac0)?`<articulations>${ac0?'<accent/>':''}${st0?'<staccato/>':''}</articulations>`:'';
       if(isDrum){
@@ -1198,8 +1306,8 @@ const Core = (() => {
       for(let m=0;m<arr.totalBars;m++){
         x+=`<measure number="${m+1}">`+(pt.drum?'':measHead(m));
         const pv='P'+arr.parts.indexOf(pt);
-        if(m===0) x+=`<attributes><divisions>24</divisions><key><fifths>${pt.drum?0:f}</fifths><mode>${pt.drum?'major':arr.key.mode}</mode></key>${timeEl()}${clefXml(pt.drum?'perc':clefAt(arr,pv,0))}</attributes>`;
-        else if(!pt.drum){ const cc=clefCh(pv,m); if(cc) x+=`<attributes>${cc}</attributes>`; }
+        if(m===0) x+=`<attributes><divisions>24</divisions><key><fifths>${pt.drum?0:f}</fifths><mode>${pt.drum?'major':arr.key.mode}</mode></key>${timeEl(0)}${clefXml(pt.drum?'perc':clefAt(arr,pv,0))}</attributes>`;
+        else { const tmX=TCX[m]?timeEl(m):''; const cc=!pt.drum?clefCh(pv,m):''; if(tmX||cc) x+=`<attributes>${tmX}${cc}</attributes>`; }
         if(m===0 && i===0 && noPianoX) x+=`<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${arr.bpm}</per-minute></metronome></direction-type><sound tempo="${arr.bpm}"/></direction>`+swingXml;
         x+=xmlLeft(m,true);
         for(const p of (pt.bars[m]||[])) x+=plain(p, 'X'+i, !!pt.drum);
@@ -1212,14 +1320,16 @@ const Core = (() => {
     x+='<part id="P1">\n';
     for(let m=0;m<arr.totalBars;m++){
       x+=`<measure number="${m+1}">`+measHead(m);
-      if(m===0) x+=`<attributes><divisions>24</divisions><key><fifths>${f}</fifths><mode>${arr.key.mode}</mode></key>${timeEl()}<staves>2</staves>${clefXml(clefAt(arr,'RH',0),1)}${clefXml(clefAt(arr,'LH',0),2)}</attributes><direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${arr.bpm}</per-minute></metronome></direction-type><sound tempo="${arr.bpm}"/></direction>`+swingXml;
-      { const cc=clefCh('RH',m,1)+clefCh('LH',m,2); if(cc) x+=`<attributes>${cc}</attributes>`; }
-      const R2=arr.rh2Bars, L2=arr.lh2Bars, back=`<backup><duration>${DV(arr.barSteps)}</duration></backup>`;
+      if(m===0) x+=`<attributes><divisions>24</divisions><key><fifths>${f}</fifths><mode>${arr.key.mode}</mode></key>${timeEl(0)}<staves>2</staves>${clefXml(clefAt(arr,'RH',0),1)}${clefXml(clefAt(arr,'LH',0),2)}</attributes><direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${arr.bpm}</per-minute></metronome></direction-type><sound tempo="${arr.bpm}"/></direction>`+swingXml;
+      { const tmX=(m>0 && TCX[m])?timeEl(m):''; const cc=clefCh('RH',m,1)+clefCh('LH',m,2); if(tmX||cc) x+=`<attributes>${tmX}${cc}</attributes>`; }
+      const R2=arr.rh2Bars, L2=arr.lh2Bars, back=`<backup><duration>${DV(barLen(arr,m))}</duration></backup>`;
       x+=xmlLeft(m);
-      for(const p of arr.rhBars[m]){ if(p.sym && show.chords) x+=harmony(p.sym); x+=piece(p,1,1,m,R2?false:undefined); }
+      const rhMcs=(MCX.RH && MCX.RH[m])||[]; let rhMcI=0;
+      for(const p of arr.rhBars[m]){ while(rhMcI<rhMcs.length && rhMcs[rhMcI].pos<=p.pos+0.05){ x+=`<attributes>${clefXml(rhMcs[rhMcI++].clef,1)}</attributes>`; } if(p.sym && show.chords) x+=harmony(p.sym); x+=piece(p,1,1,m,R2?false:undefined); }
       if(R2){ x+=back; for(const p of R2[m]) x+=piece(p,2,1,m,true); }
       x+=back;
-      for(const p of arr.lhBars[m]) x+=piece(p,5,2,m,L2?false:undefined);
+      const lhMcs=(MCX.LH && MCX.LH[m])||[]; let lhMcI=0;
+      for(const p of arr.lhBars[m]){ while(lhMcI<lhMcs.length && lhMcs[lhMcI].pos<=p.pos+0.05){ x+=`<attributes>${clefXml(lhMcs[lhMcI++].clef,2)}</attributes>`; } x+=piece(p,5,2,m,L2?false:undefined); }
       if(L2){ x+=back; for(const p of L2[m]) x+=piece(p,6,2,m,true); }
       x+=xmlRight(m);
       x+='</measure>\n';
@@ -1246,7 +1356,7 @@ const Core = (() => {
     return notes.sort((a,b)=>a.start-b.start);
   }
 
-  return {detectKeyChanges, playOrder, unroll, hasFlow, lineBreaks, LEVELS, SHOW_DEFAULT, analyze, linearAnalysis, arrange, arrangePart, layoutBars, rebar, detectChords, nextId:()=>++NOTE_ID, spell, chordRootSpell, spellRel, mergeFragments, assignFingers, fingerCheck, balanceHands, toABC, toMusicXML, clefAt, detectKey, spellPitch, noteLabel, pcName, keyName, MAJOR_NAMES, MINOR_NAMES, demoNotes};
+  return {barStart, barLen, barOfStep, totalStepsOf, detectKeyChanges, playOrder, unroll, hasFlow, lineBreaks, LEVELS, SHOW_DEFAULT, analyze, linearAnalysis, arrange, arrangePart, layoutBars, rebar, detectChords, nextId:()=>++NOTE_ID, spell, chordRootSpell, spellRel, mergeFragments, assignFingers, fingerCheck, balanceHands, toABC, toMusicXML, clefAt, detectKey, spellPitch, noteLabel, pcName, keyName, MAJOR_NAMES, MINOR_NAMES, demoNotes};
 })();
 if(typeof module!=='undefined') module.exports=Core;
 /* ==CORE END== */
